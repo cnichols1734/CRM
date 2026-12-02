@@ -24,12 +24,15 @@ except ImportError:  # pragma: no cover - psutil is installed in production
     psutil = None
 
 from flask import Flask, render_template, session, redirect, url_for, flash, request, g, send_from_directory
+from flask.globals import request_ctx
 from flask.logging import default_handler
 from flask_login import LoginManager, current_user, logout_user
 from flask_mail import Mail
 from flask_migrate import Migrate
 from flask_compress import Compress
 from sqlalchemy import text
+from werkzeug.exceptions import MethodNotAllowed, NotFound
+from werkzeug.routing import RequestRedirect
 from models import db, User
 from config import DEFAULT_APP_BASE_URL, LEGACY_PUBLIC_HOSTS
 from routes.main import main_bp
@@ -77,6 +80,11 @@ NOINDEX_UTILITY_PATHS = frozenset((
     '/registration-status',
 ))
 X_ROBOTS_TAG_NOINDEX = 'noindex, nofollow'
+NOINDEX_FOLLOW_PATHS = frozenset((
+    '/login',
+    '/register',
+))
+X_ROBOTS_TAG_NOINDEX_FOLLOW = 'noindex,follow'
 
 
 class _MaxLevelFilter(logging.Filter):
@@ -145,11 +153,30 @@ def _current_rss_mb():
 
 
 def apply_noindex_utility_headers(response, path=None):
-    """Attach X-Robots-Tag on utility URLs only. Leaves marketing pages alone."""
+    """Attach X-Robots-Tag on utility and auth URLs. Leaves marketing pages alone."""
     check_path = request.path if path is None else path
     if check_path in NOINDEX_UTILITY_PATHS:
         response.headers['X-Robots-Tag'] = X_ROBOTS_TAG_NOINDEX
+    elif check_path in NOINDEX_FOLLOW_PATHS:
+        response.headers['X-Robots-Tag'] = X_ROBOTS_TAG_NOINDEX_FOLLOW
     return response
+
+
+def _url_map_has_path(path):
+    """True if the URL map already accepts this path for the request method."""
+    adapter = getattr(request_ctx, 'url_adapter', None)
+    if adapter is None:
+        return False
+    try:
+        adapter.match(path, method=request.method)
+    except RequestRedirect:
+        return True
+    except MethodNotAllowed:
+        return True
+    except NotFound:
+        return False
+    return True
+
 
 def create_app():
     app = Flask(__name__)
@@ -369,6 +396,29 @@ def create_app():
             return None
         base = (app.config.get('APP_BASE_URL') or DEFAULT_APP_BASE_URL).rstrip('/')
         target = f'{base}{request.path}'
+        if request.query_string:
+            target = f'{target}?{request.query_string.decode("latin-1")}'
+        return redirect(target, code=301)
+
+    @app.before_request
+    def redirect_trailing_slash_to_canonical():
+        """301 GET/HEAD trailing-slash URLs to the slashless canonical.
+
+        Skip paths the URL map already accepts with a slash, including
+        blueprint roots such as /transactions/. Leave POST alone.
+        """
+        if request.method not in ('GET', 'HEAD'):
+            return None
+        path = request.path
+        if path == '/' or not path.endswith('/'):
+            return None
+        if _url_map_has_path(path):
+            return None
+        canonical = path.rstrip('/')
+        if not canonical or not _url_map_has_path(canonical):
+            return None
+        base = (app.config.get('APP_BASE_URL') or DEFAULT_APP_BASE_URL).rstrip('/')
+        target = f'{base}{canonical}'
         if request.query_string:
             target = f'{target}?{request.query_string.decode("latin-1")}'
         return redirect(target, code=301)

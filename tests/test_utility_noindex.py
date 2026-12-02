@@ -1,12 +1,19 @@
 """Utility URLs stay out of the index via robots meta and X-Robots-Tag.
 
-Does not rewrite robots.txt, sitemap.xml, marketing copy, or gold FAQ/H1s.
+Login and register use noindex,follow. Does not rewrite robots.txt,
+marketing copy, or gold FAQ/H1s.
 """
 
-from app import NOINDEX_UTILITY_PATHS, X_ROBOTS_TAG_NOINDEX
+from app import (
+    NOINDEX_FOLLOW_PATHS,
+    NOINDEX_UTILITY_PATHS,
+    X_ROBOTS_TAG_NOINDEX,
+    X_ROBOTS_TAG_NOINDEX_FOLLOW,
+)
 
 
 ROBOTS_META = '<meta name="robots" content="noindex, nofollow">'
+ROBOTS_META_FOLLOW = '<meta name="robots" content="noindex,follow">'
 
 NOINDEX_PATHS = (
     "/reset_password",
@@ -22,9 +29,12 @@ HTML_NOINDEX_PATHS = (
 
 INDEXABLE_PUBLIC_PATHS = (
     "/",
+    "/terms-privacy",
+)
+
+AUTH_NOINDEX_FOLLOW_PATHS = (
     "/login",
     "/register",
-    "/terms-privacy",
 )
 
 PINNED_ROBOTS = """\
@@ -56,8 +66,6 @@ Sitemap: https://agentflow.origentechnolog.com/sitemap.xml
 
 PINNED_SITEMAP_LASTMODS = {
     "https://agentflow.origentechnolog.com/": "2026-09-07",
-    "https://agentflow.origentechnolog.com/register": "2026-08-31",
-    "https://agentflow.origentechnolog.com/login": "2026-08-31",
     "https://agentflow.origentechnolog.com/terms-privacy": "2026-09-03",
     "https://agentflow.origentechnolog.com/free-real-estate-crm": "2026-09-08",
     "https://agentflow.origentechnolog.com/follow-up-boss-alternative": "2026-09-07",
@@ -89,6 +97,19 @@ class TestUtilityNoindexHtml:
         for path in INDEXABLE_PUBLIC_PATHS:
             html = client.get(path).get_data(as_text=True)
             assert "noindex" not in html.lower(), path
+
+
+class TestAuthNoindexFollow:
+    def test_login_and_register_html_have_noindex_follow(self, client, seed):
+        assert frozenset(AUTH_NOINDEX_FOLLOW_PATHS) == NOINDEX_FOLLOW_PATHS
+        for path in AUTH_NOINDEX_FOLLOW_PATHS:
+            resp = client.get(path)
+            assert resp.status_code == 200, path
+            html = resp.get_data(as_text=True)
+            head = _head(html)
+            assert ROBOTS_META_FOLLOW in head, path
+            assert ROBOTS_META not in head, path
+            assert resp.headers.get("X-Robots-Tag") == X_ROBOTS_TAG_NOINDEX_FOLLOW, path
 
 
 class TestUtilityNoindexHeaders:
@@ -124,5 +145,5 @@ class TestRobotsAndSitemapUntouched:
             lastmod = (url.findtext("sm:lastmod", default="", namespaces=ns) or "").strip()
             found[loc] = lastmod
         assert found == PINNED_SITEMAP_LASTMODS
-        for path in NOINDEX_PATHS:
+        for path in NOINDEX_PATHS + AUTH_NOINDEX_FOLLOW_PATHS:
             assert all(path not in loc for loc in found), path
