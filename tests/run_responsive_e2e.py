@@ -122,6 +122,9 @@ def run(browser_names, layouts=True):
                 browser = getattr(pw, name).launch()
                 context = browser.new_context(viewport={'width': 1440, 'height': 900}, has_touch=True,
                                               reduced_motion='reduce')
+                context.add_init_script("""window.addEventListener('transaction:live:stopped', () => {
+                    window.responsivePollingStopped = true;
+                });""")
                 page = context.new_page(); page.set_default_timeout(12000)
                 errors = []
                 page.on('pageerror', lambda exc: errors.append(str(exc)))
@@ -144,9 +147,10 @@ def run(browser_names, layouts=True):
                             page.wait_for_timeout(100)
                             assert_fits(page, (name, route_name, width))
                         if route_name == 'transaction':
-                            # These are layout checks, not polling teardown checks.
-                            # Let pending polls settle before replacing the document;
-                            # WebKit can misreport cancellation as a page error.
+                            # networkidle can fall between scheduled polls. Wait
+                            # for this unchanged fixture's polling to finish before
+                            # navigating, so WebKit has no request to cancel.
+                            page.wait_for_function('window.responsivePollingStopped === true', timeout=30000)
                             page.wait_for_load_state('networkidle')
                         print(f'{name}: {route_name} fits {len(SIZES)} sizes', flush=True)
                     # Search survives switching between both displays and desktop.
