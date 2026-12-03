@@ -50,6 +50,7 @@ from services.agent_auth import (
     serialize_user,
 )
 from services.agent_dashboard import build_dashboard, me_payload
+from services.login_throttle import LoginAttempt, LoginThrottleError
 from services.message_safety import is_blocked, screened_text, screened_messages
 from services.contact_group_service import (
     ContactGroupError,
@@ -396,15 +397,23 @@ def _load_tx(user, transaction_id, capability=CAP_VIEW):
 
 @agent_api_bp.route('/session', methods=['POST'])
 def create_session():
-    data = _json_body()
-    password = data.get('password') or ''
-    login_input = login_input_from_body(data)
-    user = find_login_user(login_input)
+    try:
+        attempt = LoginAttempt()
+        data = _json_body()
+        if any(not isinstance(data.get(key, ''), str) for key in ('email', 'username', 'password')):
+            return _json_error('Invalid email or password.', 401)
+        password = data.get('password') or ''
+        login_input = login_input_from_body(data)
+        user = find_login_user(login_input)
+        attempt.check_account(login_input, user)
+    except LoginThrottleError as exc:
+        return jsonify(error=str(exc)), exc.status, {'Retry-After': str(exc.retry_after), 'Cache-Control': 'no-store'}
     if not user or not user.check_password(password):
         return _json_error('Invalid email or password.', 401)
     if not org_is_active(user):
         return _json_error('This account is not active.', 401)
 
+    attempt.release()
     user.last_login = datetime.utcnow()
     db.session.commit()
     _set_org_context(user.organization_id)

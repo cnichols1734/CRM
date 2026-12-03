@@ -13,11 +13,144 @@ def isolate_limits(app, monkeypatch):
         db.session.commit()
     monkeypatch.setattr('services.inbox_provisioning.provision_inbox_address', lambda user: None)
     monkeypatch.setattr('services.sendgrid_outbound.send_account_welcome', lambda user: True)
+    yield
+    with app.app_context():
+        ClientBrowseRateLimit.query.delete()
+        db.session.commit()
 
 
 def registration(email='native-new@example.com'):
     return dict(email=email, first_name='Native', last_name='Agent', company_name='Native Realty',
                 password='a-new-password', confirm_password='a-new-password', accepted_terms='true')
+
+
+def test_login_cooldown_shared_by_web_mobile_aliases_and_ips(app, seed, client, monkeypatch):
+    from services import login_throttle
+    now = 1900000000
+    monkeypatch.setattr(login_throttle.time, 'time', lambda: now)
+    for index in range(10):
+        # Alternate the email and username, web and mobile, and source addresses.
+        with app.test_client() as browser:
+            if index % 2:
+                response = browser.post('/login', data={'username': 'owner_a', 'password': 'wrong'},
+                                        environ_overrides={'REMOTE_ADDR': f'192.0.2.{index + 1}'})
+                assert response.status_code == 200
+            else:
+                response = browser.post(BASE + '/session', json={'email': ' OWNER_A@test.com ', 'password': 'wrong'},
+                                        environ_overrides={'REMOTE_ADDR': f'192.0.2.{index + 1}'})
+                assert response.status_code == 401
+    blocked = client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'})
+    assert blocked.status_code == 429
+    assert blocked.headers['Retry-After'] == '300'
+    assert 'token' not in blocked.json
+    web = client.post('/login', data={'username': 'owner_a@test.com', 'password': 'password123'})
+    assert web.status_code == 429
+    assert b'Too many sign-in attempts' in web.data
+    with client.session_transaction() as session:
+        assert '_user_id' not in session
+    # Another account is usable, and blocked retries do not extend the cooldown.
+    assert client.post(BASE + '/session', json={'email': 'owner_b@test.com', 'password': 'password123'}).status_code == 200
+    now += 299
+    assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'}).headers['Retry-After'] == '1'
+    now += 1
+    recovered = client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'})
+    assert recovered.status_code == 200 and recovered.json['token']
+
+
+def test_login_ip_limit_stops_password_spraying_and_ignores_forged_headers(app, client, monkeypatch):
+    monkeypatch.delenv('RAILWAY_ENVIRONMENT_ID', raising=False)
+    for index in range(60):
+        response = client.post(BASE + '/session', json={'email': f'unknown-{index}@example.com', 'password': 'wrong'},
+                               headers={'X-Forwarded-For': f'192.0.2.{index + 1}', 'X-Real-IP': f'192.0.2.{index + 1}'})
+        assert response.status_code == 401
+    blocked = client.post(BASE + '/session', json={'email': 'another@example.com', 'password': 'wrong'})
+    assert blocked.status_code == 429
+    assert 1 <= int(blocked.headers['Retry-After']) <= 300
+    assert client.post(BASE + '/session', json={'email': 'another@example.com', 'password': 'wrong'},
+                       environ_overrides={'REMOTE_ADDR': '198.51.100.1'}).status_code == 401
+
+
+def test_successful_logins_do_not_use_or_clear_failure_allowance(app, seed, client):
+    for _ in range(9):
+        assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'}).status_code == 401
+    for _ in range(12):
+        assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'}).status_code == 200
+    assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'}).status_code == 401
+    assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'}).status_code == 429
+
+
+def test_concurrent_login_attempts_cannot_bypass_account_limit(app):
+    from concurrent.futures import ThreadPoolExecutor
+    from services.login_throttle import LoginAttempt, LoginThrottleError
+
+    def reserve(_):
+        with app.test_request_context('/'):
+            attempt = LoginAttempt()
+            try:
+                attempt.check_account('parallel@example.com', None)
+                return 200
+            except LoginThrottleError as exc:
+                return exc.status
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        statuses = list(pool.map(reserve, range(20)))
+    assert statuses.count(200) == 10
+    assert statuses.count(429) == 10
+
+
+@pytest.mark.parametrize('scope', ['account', 'ip'])
+def test_rejected_retry_does_not_use_allowance_during_successful_login(app, seed, client, monkeypatch, scope):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from services import login_throttle
+
+    if scope == 'ip':
+        monkeypatch.setattr(login_throttle, 'IP_LIMIT', 10)
+        monkeypatch.setattr(login_throttle, 'ACCOUNT_LIMIT', 60)
+    for _ in range(9):
+        assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'}).status_code == 401
+    verifying, resume = Event(), Event()
+    original_check = User.check_password
+
+    def paused_check(user, password):
+        verifying.set()
+        assert resume.wait(10)
+        return original_check(user, password)
+
+    monkeypatch.setattr(User, 'check_password', paused_check)
+
+    def successful_login():
+        with app.test_client() as browser:
+            return browser.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        in_flight = pool.submit(successful_login)
+        try:
+            assert verifying.wait(10)
+            rejected = client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'})
+            assert rejected.status_code == 429
+        finally:
+            resume.set()
+        assert in_flight.result(timeout=10).status_code == 200
+    assert successful_login().status_code == 200
+
+
+def test_login_storage_failure_does_not_issue_a_session(app, seed, client, monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    def unavailable():
+        raise OperationalError('unavailable', {}, None)
+
+    with app.app_context():
+        monkeypatch.setattr(db.engine, 'begin', unavailable)
+    response = client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'})
+    assert response.status_code == 503
+    assert 'token' not in response.json
+    assert response.headers['Retry-After'] == '60'
+    web = client.post('/login', data={'username': 'owner_a', 'password': 'password123'})
+    assert web.status_code == 503
+    with client.session_transaction() as session:
+        assert '_user_id' not in session
 
 
 def test_native_registration_creates_usable_crm_workspace(app, client):
