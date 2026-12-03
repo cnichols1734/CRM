@@ -16,8 +16,6 @@ AgentFlow is a free CRM for real estate agents. Use it to organize contacts, man
 ## Public pages
 
 - https://agentflow.origentechnolog.com/
-- https://agentflow.origentechnolog.com/register
-- https://agentflow.origentechnolog.com/login
 - https://agentflow.origentechnolog.com/terms-privacy
 - https://agentflow.origentechnolog.com/free-real-estate-crm
 - https://agentflow.origentechnolog.com/follow-up-boss-alternative

@@ -19,8 +19,6 @@ LEAD = "Built for agents, by agents. The free tier stays free. No card. About tw
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 ALLOWED_SITEMAP_PATHS = {
     "/",
-    "/register",
-    "/login",
     "/terms-privacy",
     PAGE_PATH,
     "/follow-up-boss-alternative",
