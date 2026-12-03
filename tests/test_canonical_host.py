@@ -54,9 +54,18 @@ def test_robots_sitemap_points_at_agentflow():
 
 def test_llms_txt_lists_agentflow_public_pages():
     text = LLMS.read_text()
-    for path in PUBLIC_PATHS:
+    for path in (
+        "/",
+        "/terms-privacy",
+        "/free-real-estate-crm",
+        "/follow-up-boss-alternative",
+        "/wise-agent-alternative",
+        "/kvcore-alternative",
+    ):
         url = f"https://agentflow.origentechnolog.com{path if path != '/' else '/'}"
         assert url in text
+    assert "https://agentflow.origentechnolog.com/register" not in text
+    assert "https://agentflow.origentechnolog.com/login" not in text
     assert "www.origentechnolog.com" not in text
     assert "https://agentflow.origentechnolog.com/dashboard" not in text
 
