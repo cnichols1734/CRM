@@ -13,7 +13,17 @@ LANDING = (ROOT / "templates" / "landing.html").read_text()
 FREE_LIMITS = get_tier_defaults("free")
 
 PAGE_PATH = "/free-real-estate-crm"
-TITLE = "Free real estate CRM | AgentFlow"
+TITLE = "Free real estate CRM for agents | AgentFlow"
+META = (
+    "Free real estate CRM built for agents, by agents. "
+    "Contacts, tasks, follow-up, and B.O.B. included. "
+    "The free tier stays free. No card. About two minutes."
+)
+HOME_TITLE = "AgentFlow | CRM built for real estate agents, by agents"
+HOME_META = (
+    "AgentFlow is a CRM built for real estate agents, by agents. "
+    "Contacts, tasks, follow-up, and B.O.B. on a free plan. No card."
+)
 H1 = "A free real estate CRM you can start tonight."
 LEAD = "Built for agents, by agents. The free tier stays free. No card. About two minutes."
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
@@ -177,19 +187,29 @@ class TestFreeRealEstateCrmSeo:
 
         assert f"<title>{TITLE}</title>" in page
         assert f'rel="canonical" href="{page_url}"' in page
-        assert 'property="og:title" content="Free real estate CRM | AgentFlow"' in page
+        assert f'<meta name="description" content="{META}">' in page
+        assert f'property="og:title" content="{TITLE}"' in page
         assert f'property="og:url" content="{page_url}"' in page
-        assert 'property="og:description" content="Built for agents, by agents. The free tier stays free. No card. About two minutes."' in page
+        assert f'property="og:description" content="{META}"' in page
+        assert f'name="twitter:title" content="{TITLE}"' in page
+        assert f'name="twitter:description" content="{META}"' in page
         assert f'property="og:image" content="{base}/static/images/og-share.png"' in page
         assert f'name="twitter:image" content="{base}/static/images/og-share.png"' in page
         assert f'property="og:image" content="{base}/static/images/og-share.png"' in home
         assert f'name="twitter:image" content="{base}/static/images/og-share.png"' in home
 
-        assert "<title>Free Real Estate CRM | AgentFlow</title>" in home
+        assert f"<title>{HOME_TITLE}</title>" in home
+        assert f'<meta name="description" content="{HOME_META}">' in home
+        assert f'property="og:title" content="{HOME_TITLE}"' in home
+        assert f'property="og:description" content="{HOME_META}"' in home
+        assert f'name="twitter:title" content="{HOME_TITLE}"' in home
+        assert f'name="twitter:description" content="{HOME_META}"' in home
         assert f'rel="canonical" href="{home_url}"' in home
         assert page.count("<title>") == 1
+        assert home.count("<title>") == 1
         assert f'rel="canonical" href="{home_url}"' not in page
         assert TITLE not in home
+        assert HOME_TITLE not in page
 
     def test_software_application_json_ld_price_is_zero(self, app, client):
         html = client.get(PAGE_PATH).get_data(as_text=True)
@@ -209,14 +229,22 @@ class TestFreeRealEstateCrmSeo:
             "@id": f"{base}/#website",
             "name": "AgentFlow",
             "url": f"{base}/",
-            "description": "Free real estate CRM for agents. No credit card. Set up in about 2 minutes.",
+            "description": HOME_META,
             "publisher": {"@id": f"{base}/#organization"},
         }
-        home_website = next(
-            node for node in _json_ld_graph(client.get("/").get_data(as_text=True))
-            if node["@type"] == "WebSite"
-        )
+        home_graph = _json_ld_graph(client.get("/").get_data(as_text=True))
+        home_website = next(node for node in home_graph if node["@type"] == "WebSite")
         assert website == home_website
+        software = next(node for node in graph if node["@type"] == "SoftwareApplication")
+        assert software["name"] == "AgentFlow"
+        assert software["description"] == META
+        assert software["url"] == f"{base}{PAGE_PATH}"
+        home_software = next(
+            node for node in home_graph if node["@type"] == "SoftwareApplication"
+        )
+        assert home_software["name"] == "AgentFlow"
+        assert home_software["description"] == HOME_META
+        assert home_software["url"] == f"{base}/"
         assert "potentialAction" not in website
         assert "SearchAction" not in html
         assert html.count('<script type="application/ld+json">') == 1
@@ -297,7 +325,8 @@ class TestFreeRealEstateCrmCopy:
         assert '"@id": "{{ app_base_url }}/free-real-estate-crm#breadcrumb"' in PAGE
         assert '"@type": "WebSite"' in PAGE
         assert '"@id": "{{ app_base_url }}/#website"' in PAGE
-        assert '"description": "Free real estate CRM for agents. No credit card. Set up in about 2 minutes."' in PAGE
+        assert f'"description": "{HOME_META}"' in PAGE
+        assert f'"description": "{META}"' in PAGE
         assert '"potentialAction"' not in PAGE
         assert "SearchAction" not in PAGE
         assert PAGE.count("<summary>") == 4
