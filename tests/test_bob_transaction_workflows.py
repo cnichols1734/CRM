@@ -98,6 +98,16 @@ def test_accept_offer_creates_contract_and_rejects_second_primary(deal):
     assert db.session.get(SellerOffer, other.data['offer_id']).status == 'new'
 
 
+def test_create_offer_rejects_invalid_closing_date(deal):
+    from models import SellerOffer
+    ctx, tid = deal
+    result = dispatch('create_offer', {'transaction_id': tid, 'buyer_names': 'Date Buyer',
+        'offer_price': 400000, 'proposed_close_date': '2026-02-30'}, ctx,
+        confirmation=CONFIRM_PRECLEARED)
+    assert not result.ok
+    assert SellerOffer.query.filter_by(transaction_id=tid).count() == 0
+
+
 def test_next_step_reports_document_work(deal):
     from models import TransactionDocument, DocumentReviewReport
     ctx, tid = deal
@@ -516,7 +526,7 @@ def test_send_only_collaborator_can_send_reviewed_email(deal, seed, monkeypatch)
 
 
 def test_bootstrap_candidates_and_target_stale_approval(deal, seed):
-    from models import ContractBootstrapSession, Organization
+    from models import ContractBootstrapSession, Organization, TransactionDocument
     ctx, tid = deal
     org = db.session.get(Organization, ctx.organization_id)
     previous = org.feature_flags
@@ -536,6 +546,17 @@ def test_bootstrap_candidates_and_target_stale_approval(deal, seed):
         inbox = apply('get_contract_inbox', {'session_id': row.id}, agent)
         assert 'private-contact@example.test' not in str(inbox.for_model())
         row.uploader_user_id = ctx.user_id
+        db.session.commit()
+        inbox = apply('get_contract_inbox', {'session_id': row.id}, ctx)
+        assert inbox.data['match_candidates'][0]['transaction_id'] == tid
+        private_doc = TransactionDocument(organization_id=ctx.organization_id, transaction_id=tid,
+            template_slug='survey', template_name='Private survey', status='pending',
+            ai_processing_allowed=False)
+        db.session.add(private_doc)
+        db.session.commit()
+        inbox = apply('get_contract_inbox', {'session_id': row.id}, ctx)
+        assert inbox.data['match_candidates'] == []
+        db.session.delete(private_doc)
         db.session.commit()
         args = {'session_id': row.id, 'action': 'match', 'fields': {'decision': 'attach', 'transaction_id': tid}}
         pending = dispatch('manage_transaction_bootstrap', args, ctx)

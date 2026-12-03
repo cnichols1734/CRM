@@ -186,7 +186,7 @@ def filter_bootstrap_candidates(payload, ctx):
         try:
             if not candidate.get('transaction_id'):
                 continue
-            transaction(ctx, candidate['transaction_id'])
+            require_document_access(transaction(ctx, candidate['transaction_id']), ctx)
             visible.append(candidate)
         except ToolError:
             continue

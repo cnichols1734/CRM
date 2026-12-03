@@ -740,6 +740,11 @@ def create_offer(
 ) -> ToolResult:
     from services.bob_tools.transaction_workflows import invoke, transaction
     tx = transaction(ctx, transaction_id, CAP_EDIT)
+    if proposed_close_date:
+        try:
+            datetime.strptime(proposed_close_date, '%Y-%m-%d')
+        except (TypeError, ValueError):
+            return ToolResult.failure('proposed_close_date must be YYYY-MM-DD.')
     terms = {key: value for key, value in {
         'offer_price': offer_price, 'financing_type': financing_type,
         'earnest_money': earnest_money, 'option_fee': option_fee,
