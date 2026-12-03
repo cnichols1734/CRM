@@ -50,6 +50,7 @@ from services.agent_auth import (
     serialize_user,
 )
 from services.agent_dashboard import build_dashboard, me_payload
+from services.message_safety import is_blocked, screened_text, screened_messages
 from services.contact_group_service import (
     ContactGroupError,
     list_user_groups,
@@ -113,29 +114,9 @@ def _json_error(message, status=401, code=None):
 
 
 def _set_org_context(org_id: int) -> None:
-    try:
-        db.session.execute(
-            text("SELECT set_config('app.current_org_id', :org_id, false)"),
-            {'org_id': str(org_id)},
-        )
-        db.session.commit()
-    except Exception:
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
+    from services.mobile_org_context import set_org_context
+    set_org_context(org_id)
 
-
-@agent_api_bp.teardown_request
-def _reset_org_context(exc=None):
-    try:
-        db.session.execute(text('RESET app.current_org_id'))
-        db.session.commit()
-    except Exception:
-        try:
-            db.session.rollback()
-        except Exception:
-            pass
 
 
 def _bearer_token():
@@ -1249,6 +1230,7 @@ def list_conversations(user):
         last = latest_by_participant.get(participant.id)
         if last is None:
             continue
+        blocked = is_blocked(user, participant=participant)
         conversations.append({
             'transaction_id': tx.id,
             'address': tx.street_address,
@@ -1256,9 +1238,10 @@ def list_conversations(user):
             'avatar_url': avatar_url(participant),
             'name': participant.display_name,
             'role': participant.role,
-            'last_preview': (last.body or 'Attachment') if last else None,
+            'blocked': blocked,
+            'last_preview': 'Client blocked' if blocked else screened_text(last.body or 'Attachment') if last else None,
             'last_at': last.created_at.isoformat() if last and last.created_at else None,
-            'unread': unread_by_participant.get(participant.id, 0),
+            'unread': 0 if blocked else unread_by_participant.get(participant.id, 0),
         })
     conversations.sort(key=lambda row: row['last_at'] or '', reverse=True)
     return jsonify({'conversations': conversations})
@@ -1280,6 +1263,21 @@ def _conversation_access(user, participant_id):
     return tx, participant, None
 
 
+@agent_api_bp.route('/conversations/<int:participant_id>/messages/preview', methods=['GET'])
+@agent_jwt_required
+@transactions_flag_required
+def preview_conversation_messages(user, participant_id):
+    tx, participant, error = _conversation_access(user, participant_id)
+    if error:
+        return error
+    if is_blocked(user, participant=participant):
+        return jsonify(messages=[], blocked=True)
+    access = SimpleNamespace(transaction_id=tx.id, participant_id=participant.id, participant=participant)
+    response = jsonify({'messages': screened_messages(list_client_messages(access, limit=None))})
+    response.headers['Cache-Control'] = 'private, no-store'
+    return response
+
+
 @agent_api_bp.route(
     '/conversations/<int:participant_id>/messages',
     methods=['GET'],
@@ -1290,12 +1288,14 @@ def list_conversation_messages(user, participant_id):
     tx, participant, error = _conversation_access(user, participant_id)
     if error:
         return error
+    if is_blocked(user, participant=participant):
+        return jsonify(messages=[], blocked=True)
     access = SimpleNamespace(
         transaction_id=tx.id,
         participant_id=participant.id,
         participant=participant,
     )
-    messages = list_client_messages(access)
+    messages = list_client_messages(access, limit=None if request.args.get('full_history') == '1' else 50)
     unread = PortalMessage.query.filter_by(
         transaction_id=tx.id,
         participant_id=participant.id,
@@ -1306,7 +1306,7 @@ def list_conversation_messages(user, participant_id):
         msg.read_by_agent_at = now
     if unread:
         db.session.commit()
-    return jsonify({'messages': messages})
+    return jsonify({'messages': screened_messages(messages)})
 
 
 @agent_api_bp.route(
@@ -1319,6 +1319,8 @@ def post_conversation_message(user, participant_id):
     tx, participant, error = _conversation_access(user, participant_id)
     if error:
         return error
+    if is_blocked(user, participant=participant):
+        return _json_error('Unblock this client before replying.', 403)
     from services.mobile_messages import create_message
     from services.mobile_attachments import attachment_ids, AttachmentError
     data = _json_body()
@@ -1349,13 +1351,15 @@ def post_conversation_message(user, participant_id):
         participant_id=participant.id,
         participant=participant,
     )
-    listed = list_client_messages(access, message_id=msg.id)
+    listed = screened_messages(list_client_messages(access, message_id=msg.id))
     return jsonify({'message': listed[0]}), 201 if created else 200
 
 
 def _register_desk_extensions():
     from routes import agent_bob
     agent_bob.register(agent_api_bp)
+    from routes import agent_safety
+    agent_safety.register(agent_api_bp)
     from routes import agent_inquiries
     agent_inquiries.register(agent_api_bp)
     try:

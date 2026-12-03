@@ -330,7 +330,7 @@ def test_inquiry_push_recipients_assignment_and_device_environments(app, seed, m
         db.session.add(account)
         db.session.flush()
         inquiry = ClientBrowseInquiry(organization_id=seed['org_a'], account_id=account.id,
-            kind='message', body='Can someone help?', request_id=str(uuid.uuid4()))
+            kind='message', body=('a' * 115) + ' I will kill you', request_id=str(uuid.uuid4()))
         db.session.add(inquiry)
         db.session.flush()
         for user, token, org in [(seed['owner_a'], 'assigned', seed['org_a']),
@@ -349,6 +349,7 @@ def test_inquiry_push_recipients_assignment_and_device_environments(app, seed, m
     assert send_inquiry_push(inquiry_id=inquiry_id, org_id=seed['org_a'])['sent'] == 2
     assert {c['url'].rsplit('/', 1)[-1] for c in calls} == {'assigned', 'unassigned'}
     assert all(c['url'].startswith('https://api.push.apple.com/') for c in calls)
+    assert all(json.loads(c['content'])['aps']['alert']['body'].startswith('Message hidden') for c in calls)
     calls.clear()
     with app.app_context():
         account = db.session.get(ClientBrowseAccount, account_id)
@@ -363,6 +364,18 @@ def test_inquiry_push_recipients_assignment_and_device_environments(app, seed, m
         reply_id, notice_id = reply.id, notice.id
     assert send_inquiry_push(inquiry_id=inquiry_id, org_id=seed['org_a'])['sent'] == 1
     assert calls[0]['url'].endswith('/assigned')
+    calls.clear()
+    with app.app_context():
+        from models import User
+        owner = db.session.get(User, seed['owner_a'])
+        previous = owner.notification_prefs
+        owner.notification_prefs = {**(previous or {}), 'blocked_clients': [f'browse:{account_id}']}
+        db.session.commit()
+    assert send_inquiry_push(inquiry_id=inquiry_id, org_id=seed['org_a'])['sent'] == 0
+    assert calls == []
+    with app.app_context():
+        db.session.get(User, seed['owner_a']).notification_prefs = previous
+        db.session.commit()
     calls.clear()
     for message_id, assignment in [(reply_id, False), (notice_id, True)]:
         assert send_inquiry_push(inquiry_id=inquiry_id, org_id=seed['org_a'], message_id=message_id, assignment=assignment)['sent'] == 1
@@ -413,3 +426,26 @@ def test_portal_retry_only_resends_failed_devices(app, seed, monkeypatch):
     assert send_portal_push(message_id=message_id, org_id=seed['org_a']) == {'ok': True, 'sent': 1}
     assert attempts.count('retry-first') == 1
     assert attempts.count('retry-second') == 2
+
+
+def test_deal_push_matches_inbox_ownership_and_assignments(app, seed, monkeypatch):
+    from jobs.apns_push import send_portal_push
+    from models import TransactionAssignment
+
+    _set_apns_keys(monkeypatch)
+    calls = _capture_httpx(monkeypatch)
+    with app.app_context():
+        tx, seller = _thread(seed, '503 Recipient Scope Ln')
+        msg = _portal_message(seed, tx, seller, 'client', 'A deal reply.')
+        _device(seed, DeviceToken.AUDIENCE_AGENT, 'creator-device')
+        for user_key, token in [('admin_a', 'unassigned-admin'), ('agent_a', 'assigned-agent')]:
+            db.session.add(DeviceToken(organization_id=seed['org_a'], audience='agent',
+                user_id=seed[user_key], token=token, platform='ios'))
+        db.session.add(TransactionAssignment(organization_id=seed['org_a'], transaction_id=tx.id,
+            user_id=seed['agent_a'], role='collaborator'))
+        db.session.commit()
+        message_id = msg.id
+
+    result = send_portal_push(message_id=message_id, org_id=seed['org_a'])
+    assert result == {'ok': True, 'sent': 2}
+    assert {call['url'].rsplit('/', 1)[-1] for call in calls} == {'creator-device', 'assigned-agent'}
