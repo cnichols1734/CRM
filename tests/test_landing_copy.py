@@ -241,7 +241,7 @@ class TestLandingLeftoverCopy:
         assert "10/day" not in card
 
     def test_keeps_foundation_title(self):
-        assert "Free Real Estate CRM | AgentFlow" in LANDING
+        assert "AgentFlow | CRM built for real estate agents, by agents" in LANDING
 
     def test_does_not_claim_there_will_never_be_a_paid_plan(self):
         assert "never be a paid" not in LANDING.lower()
@@ -256,9 +256,12 @@ class TestLandingLeftoverCopy:
         assert "AI assistant" not in LLMS
 
     def test_keeps_home_title_and_meta(self):
-        assert "<title>Free Real Estate CRM | AgentFlow</title>" in LANDING
-        assert 'title="Free Real Estate CRM | AgentFlow"' in LANDING
-        assert 'description="Free real estate CRM for agents. No credit card. Set up in about 2 minutes."' in LANDING
+        assert "<title>AgentFlow | CRM built for real estate agents, by agents</title>" in LANDING
+        assert 'title="AgentFlow | CRM built for real estate agents, by agents"' in LANDING
+        assert 'description="AgentFlow is a CRM built for real estate agents, by agents. Contacts, tasks, follow-up, and B.O.B. on a free plan. No card."' in LANDING
+        assert LANDING.count(
+            '"description": "AgentFlow is a CRM built for real estate agents, by agents. Contacts, tasks, follow-up, and B.O.B. on a free plan. No card."'
+        ) == 2
 
     def test_public_limits_do_not_contradict_home(self):
         for source in (LANDING, REGISTER, FREE_CRM, LLMS):
