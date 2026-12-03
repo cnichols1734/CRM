@@ -5,6 +5,7 @@ from forms import RegistrationForm, LoginForm, RequestResetForm, ResetPasswordFo
 from services.activation_service import record_event
 from services.email_service import get_email_service
 from services.inbox_provisioning import provision_inbox_address
+from services.login_throttle import LoginAttempt, LoginThrottleError
 from services.tenant_service import (
     create_default_groups_for_user,
     create_default_task_types_for_org,
@@ -232,6 +233,11 @@ def login():
 
     form = LoginForm()
     if form.validate_on_submit():
+        try:
+            attempt = LoginAttempt()
+        except LoginThrottleError as exc:
+            flash(str(exc), 'error')
+            return render_template('auth/login.html', form=form), exc.status, {'Retry-After': str(exc.retry_after), 'Cache-Control': 'no-store'}
         # Prioritize email matches over username matches to prevent conflicts
         # when usernames are set to email addresses
         login_input = form.username.data.strip()
@@ -242,6 +248,12 @@ def login():
         # If no email match, try username match
         if not user:
             user = User.query.filter(User.username == login_input).first()
+
+        try:
+            attempt.check_account(login_input, user)
+        except LoginThrottleError as exc:
+            flash(str(exc), 'error')
+            return render_template('auth/login.html', form=form), exc.status, {'Retry-After': str(exc.retry_after), 'Cache-Control': 'no-store'}
 
         if user and user.check_password(form.password.data):
             # Multi-tenant: Check organization status before login
@@ -268,6 +280,7 @@ def login():
                         user_email=user.email if reason == 'pending_approval' else None,
                     )
 
+            attempt.succeeded()
             login_user(user)
             # Update last_login timestamp at the moment of login
             user.last_login = datetime.utcnow()
