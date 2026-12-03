@@ -413,7 +413,7 @@ def create_session():
     if not org_is_active(user):
         return _json_error('This account is not active.', 401)
 
-    attempt.succeeded()
+    attempt.release()
     user.last_login = datetime.utcnow()
     db.session.commit()
     _set_org_context(user.organization_id)

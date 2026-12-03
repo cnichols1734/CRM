@@ -98,6 +98,43 @@ def test_concurrent_login_attempts_cannot_bypass_account_limit(app):
     assert statuses.count(429) == 10
 
 
+@pytest.mark.parametrize('scope', ['account', 'ip'])
+def test_rejected_retry_does_not_use_allowance_during_successful_login(app, seed, client, monkeypatch, scope):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from services import login_throttle
+
+    if scope == 'ip':
+        monkeypatch.setattr(login_throttle, 'IP_LIMIT', 10)
+        monkeypatch.setattr(login_throttle, 'ACCOUNT_LIMIT', 60)
+    for _ in range(9):
+        assert client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'}).status_code == 401
+    verifying, resume = Event(), Event()
+    original_check = User.check_password
+
+    def paused_check(user, password):
+        verifying.set()
+        assert resume.wait(10)
+        return original_check(user, password)
+
+    monkeypatch.setattr(User, 'check_password', paused_check)
+
+    def successful_login():
+        with app.test_client() as browser:
+            return browser.post(BASE + '/session', json={'username': 'owner_a', 'password': 'password123'})
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        in_flight = pool.submit(successful_login)
+        try:
+            assert verifying.wait(10)
+            rejected = client.post(BASE + '/session', json={'username': 'owner_a', 'password': 'wrong'})
+            assert rejected.status_code == 429
+        finally:
+            resume.set()
+        assert in_flight.result(timeout=10).status_code == 200
+    assert successful_login().status_code == 200
+
+
 def test_login_storage_failure_does_not_issue_a_session(app, seed, client, monkeypatch):
     from sqlalchemy.exc import OperationalError
 

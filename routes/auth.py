@@ -280,7 +280,7 @@ def login():
                         user_email=user.email if reason == 'pending_approval' else None,
                     )
 
-            attempt.succeeded()
+            attempt.release()
             login_user(user)
             # Update last_login timestamp at the moment of login
             user.last_login = datetime.utcnow()
