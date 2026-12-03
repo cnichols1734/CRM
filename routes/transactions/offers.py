@@ -96,7 +96,7 @@ def _parse_datetime(value):
     for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
         try:
             return datetime.strptime(value, fmt)
-        except ValueError:
+        except (TypeError, ValueError):
             continue
     return None
 
@@ -153,6 +153,7 @@ def _pending_offer_extraction_documents(offer):
 
 
 def _normalize_terms(data):
+    from services.seller_workflow import _coerce_decimal, _parse_date as parse_term_date
     terms = dict(data.get('terms_data') or data.get('terms') or {})
     for canonical, alias in (('offer_price', 'sales_price'),
                              ('proposed_close_date', 'closing_date'),
@@ -160,9 +161,26 @@ def _normalize_terms(data):
         if canonical in terms or alias in terms:
             value = terms[canonical] if canonical in terms else terms[alias]
             terms[canonical] = terms[alias] = value
-    for key in ('response_deadline_at',):
-        if isinstance(terms.get(key), str):
-            terms[key] = _parse_datetime(terms[key])
+    for key in ('proposed_close_date', 'closing_date'):
+        if terms.get(key) not in (None, '') and parse_term_date(terms[key]) is None:
+            abort(400, description=f'{key} must be a valid date.')
+    # These endpoints receive reviewed amounts, not raw OCR candidates.
+    for key in ('offer_price', 'sales_price', 'cash_down_payment', 'financing_amount',
+                'total_financing_amount', 'earnest_money', 'additional_earnest_money',
+                'option_fee', 'seller_concessions_amount', 'buyer_agent_commission_flat'):
+        if terms.get(key) not in (None, ''):
+            amount = _coerce_decimal(terms[key])
+            if amount is None or not amount.is_finite():
+                abort(400, description=f'{key} must be a valid amount.')
+            terms[key] = format(amount, '.2f')
+    if 'response_deadline_at' in data:
+        terms['response_deadline_at'] = data.get('response_deadline_at')
+    if 'response_deadline_at' in terms:
+        value = terms['response_deadline_at']
+        deadline = _parse_datetime(value)
+        if value not in (None, '') and deadline is None:
+            abort(400, description='response_deadline_at must be a valid date and time.')
+        terms['response_deadline_at'] = deadline.strftime('%Y-%m-%d %H:%M:%S') if deadline else None
     return terms
 
 
@@ -227,7 +245,7 @@ def create_seller_offer(id):
 
     data = request.get_json(silent=True) or request.form
     terms = _normalize_terms(data)
-    response_deadline_at = _parse_datetime(data.get('response_deadline_at')) or terms.get('response_deadline_at')
+    response_deadline_at = _parse_datetime(terms.get('response_deadline_at'))
     side = side_for_transaction(transaction)
     opening_direction = opening_direction_for_side(side)
 
@@ -842,8 +860,8 @@ def update_seller_offer(id, offer_id):
     if data.get('received_at'):
         offer.received_at = _parse_datetime(data.get('received_at')) or offer.received_at
 
-    if 'response_deadline_at' in data:
-        offer.response_deadline_at = _parse_datetime(data.get('response_deadline_at'))
+    if 'response_deadline_at' in terms:
+        offer.response_deadline_at = _parse_datetime(terms['response_deadline_at'])
         offer.response_deadline_source = 'manual' if offer.response_deadline_at else None
 
     status = data.get('status')

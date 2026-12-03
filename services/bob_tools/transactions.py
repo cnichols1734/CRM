@@ -792,11 +792,21 @@ def review_offer(ctx: BobContext, *, offer_id: int, status: str = 'reviewing') -
     )
 
 
+def _validate_acceptance_dates(effective_date, effective_at):
+    from routes.transactions.offers import _parse_date, _parse_datetime
+    from services.bob_tools.common import ToolError
+    for key, value, parse in (('effective_date', effective_date, _parse_date),
+                              ('effective_at', effective_at, _parse_datetime)):
+        if value not in (None, '') and parse(value) is None:
+            raise ToolError(f'{key} must be a valid date or date and time.')
+
+
 def accept_offer(ctx: BobContext, *, offer_id: int, as_backup: bool = False,
                  effective_date: str | None = None, effective_at: str | None = None,
                  backup_position: int | None = None,
                  backup_addendum_document_id: int | None = None) -> ToolResult:
     from services.bob_tools.transaction_workflows import invoke, related, transaction, require_document_access
+    _validate_acceptance_dates(effective_date, effective_at)
     offer, err = _load_offer(ctx, offer_id, CAP_EDIT)
     if err:
         return err
@@ -813,6 +823,7 @@ def accept_offer(ctx: BobContext, *, offer_id: int, as_backup: bool = False,
 
 def preview_accept_offer(args: dict, ctx: BobContext) -> dict:
     from services.bob_tools.transaction_workflows import require_document_access, transaction, approval_changes
+    _validate_acceptance_dates(args.get('effective_date'), args.get('effective_at'))
     offer, err = _load_offer(ctx, args.get('offer_id'), CAP_EDIT)
     if err:
         return {'action': 'accept_offer', 'error': err.error}

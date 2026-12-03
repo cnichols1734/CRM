@@ -429,6 +429,9 @@ def create_app():
 
     @app.teardown_request
     def clear_request_org_context(error=None):
+        if request.environ.get('agentflow.internal_workflow'):
+            # The outer request owns cleanup of the shared database session.
+            return
         if 'mobile_org_id' in db.session.info:
             from services.mobile_org_context import clear_org_context
             clear_org_context()

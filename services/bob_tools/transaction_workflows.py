@@ -271,6 +271,12 @@ def validate(operation, args, ctx):
         related(ctx, tx, 'offer_id', oid)
     if operation == 'offer.update' and fields.get('status') in ('accepted_primary', 'accepted_backup'):
         raise ToolError('Use accept_offer to create the contract, rather than updating the status.')
+    if operation == 'offer.update':
+        from routes.transactions.offers import _normalize_terms
+        try:
+            _normalize_terms(fields)
+        except HTTPException as exc:
+            raise ToolError(exc.description) from exc
     if spec.upload:
         from services.bob_attachment_refs import parse_attachment_ref, AttachmentRefError
         ref = args.get('_attachment_ref')
@@ -307,7 +313,9 @@ def invoke(ctx, endpoint, *, ids=None, fields=None, method='POST', form=False, u
     sentinel = object()
     prior = getattr(g, '_login_user', sentinel)
     try:
-        with app.request_context(builder.get_environ()):
+        environ = builder.get_environ()
+        environ['agentflow.internal_workflow'] = True
+        with app.request_context(environ):
             g._login_user = user
             session['_user_id'] = str(user.id)
             response = app.make_response(view(**ids))

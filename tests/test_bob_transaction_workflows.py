@@ -108,6 +108,83 @@ def test_create_offer_rejects_invalid_closing_date(deal):
     assert SellerOffer.query.filter_by(transaction_id=tid).count() == 0
 
 
+@pytest.mark.parametrize('price,fee', [(15000000, 1000), (400000, 10000)])
+def test_manual_offer_amounts_are_not_rescaled(deal, price, fee):
+    from decimal import Decimal
+    from models import SellerOffer
+    ctx, tid = deal
+    created = apply('create_offer', {'transaction_id': tid, 'buyer_names': 'Exact Amount Buyer',
+        'offer_price': price, 'option_fee': fee}, ctx)
+    offer = db.session.get(SellerOffer, created.data['offer_id'])
+    assert offer.offer_price == Decimal(price)
+    assert offer.option_fee == Decimal(fee)
+    apply('manage_transaction_offer', {'transaction_id': tid, 'offer_id': offer.id, 'action': 'update',
+        'fields': {'terms_data': {'sales_price': price + 100, 'option_fee': fee + 100}}}, ctx)
+    assert offer.offer_price == Decimal(price + 100)
+    assert offer.option_fee == Decimal(fee + 100)
+
+
+def test_offer_response_deadline_edits_and_clear_are_saved(deal):
+    from datetime import datetime
+    from models import SellerOffer, SellerOfferVersion
+    ctx, tid = deal
+    oid = apply('create_offer', {'transaction_id': tid, 'buyer_names': 'Deadline Buyer', 'offer_price': 400000}, ctx).data['offer_id']
+    args = {'transaction_id': tid, 'offer_id': oid, 'action': 'update'}
+    for fields, expected in [
+        ({'terms_data': {'response_deadline_at': '2026-12-10T17:00'}}, datetime(2026, 12, 10, 17)),
+        ({'response_deadline_at': '2026-12-11T17:00'}, datetime(2026, 12, 11, 17)),
+        ({'response_deadline_at': ''}, None),
+    ]:
+        pending = dispatch('manage_transaction_offer', {**args, 'fields': fields}, ctx)
+        assert pending.requires_confirmation, pending.error
+        result = confirm_action(pending.action_id, ctx)
+        assert result.ok, result.error
+        offer = db.session.get(SellerOffer, oid)
+        db.session.refresh(offer)
+        assert offer.response_deadline_at == expected
+        version = db.session.get(SellerOfferVersion, offer.current_version_id)
+        saved = version.terms_data['response_deadline_at']
+        assert datetime.fromisoformat(saved) == expected if expected else not saved
+
+
+@pytest.mark.parametrize('tool,fields', [
+    ('manage_transaction_offer', {'terms_data': {'closing_date': '2026-02-30'}}),
+    ('accept_offer', {'effective_date': '2026-02-30'}),
+    ('accept_offer', {'effective_at': '2026-12-01T25:00'}),
+])
+def test_invalid_offer_dates_never_apply_or_request_approval(deal, tool, fields):
+    from datetime import date
+    from models import SellerOffer, SellerAcceptedContract
+    ctx, tid = deal
+    oid = apply('create_offer', {'transaction_id': tid, 'buyer_names': 'Date Buyer',
+        'offer_price': 400000, 'proposed_close_date': '2026-12-01'}, ctx).data['offer_id']
+    args = {'offer_id': oid, **fields} if tool == 'accept_offer' else {
+        'transaction_id': tid, 'offer_id': oid, 'action': 'update', 'fields': fields}
+    for confirmation in (None, CONFIRM_PRECLEARED):
+        options = {} if confirmation is None else {'confirmation': confirmation}
+        result = dispatch(tool, args, ctx, **options)
+        assert not result.ok and not result.requires_confirmation
+        assert db.session.get(SellerOffer, oid).proposed_close_date == date(2026, 12, 1)
+        assert SellerAcceptedContract.query.filter_by(transaction_id=tid).count() == 0
+
+
+def test_internal_read_preserves_outer_tenant_and_pending_work(deal, app):
+    from services.bob_tools.transaction_workflows import invoke
+    from services.mobile_org_context import set_org_context
+    ctx, tid = deal
+    with app.test_request_context('/api/agent/v1/bob/chat'):
+        set_org_context(ctx.organization_id)
+        tx = db.session.get(Transaction, tid)
+        tx.city = 'Uncommitted city'
+        result = invoke(ctx, 'transaction_history', ids={'id': tid}, method='GET')
+        assert result.ok, result.error
+        assert db.session.info.get('mobile_org_id') == ctx.organization_id
+        assert tx.city == 'Uncommitted city'
+        db.session.rollback()
+        assert tx.city == 'Houston'
+    assert 'mobile_org_id' not in db.session.info
+
+
 def test_next_step_reports_document_work(deal):
     from models import TransactionDocument, DocumentReviewReport
     ctx, tid = deal
