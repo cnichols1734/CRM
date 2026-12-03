@@ -559,6 +559,14 @@ def test_contract_effective_date_and_time_partial_edits(deal):
     apply('manage_transaction_contract', {**args, 'fields': {'effective_at': '2026-11-02T14:15'}}, ctx)
     assert contract.effective_date == date(2026, 11, 2)
     assert contract.effective_at == datetime(2026, 11, 2, 14, 15)
+    for fields in ({'effective_at': '2026-12-01T25:00'}, {'effective_date': '2026-02-30'}):
+        for confirmation in (None, CONFIRM_PRECLEARED):
+            rejected = dispatch('manage_transaction_contract', {**args, 'fields': fields}, ctx,
+                                confirmation=confirmation)
+            assert not rejected.ok and not rejected.requires_confirmation
+            db.session.refresh(contract)
+            assert contract.effective_date == date(2026, 11, 2)
+            assert contract.effective_at == datetime(2026, 11, 2, 14, 15)
 
 
 def test_accept_offer_rechecks_document_privacy_at_confirmation(deal):

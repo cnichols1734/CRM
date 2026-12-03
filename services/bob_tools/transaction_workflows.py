@@ -277,6 +277,9 @@ def validate(operation, args, ctx):
             _normalize_terms(fields)
         except HTTPException as exc:
             raise ToolError(exc.description) from exc
+    if operation == 'contract.update_details':
+        from services.bob_tools.transactions import _validate_acceptance_dates
+        _validate_acceptance_dates(fields.get('effective_date'), fields.get('effective_at'))
     if spec.upload:
         from services.bob_attachment_refs import parse_attachment_ref, AttachmentRefError
         ref = args.get('_attachment_ref')
