@@ -23,7 +23,7 @@ try:
 except ImportError:  # pragma: no cover - psutil is installed in production
     psutil = None
 
-from flask import Flask, render_template, session, redirect, url_for, flash, request, g, send_from_directory
+from flask import Flask, render_template, session, redirect, url_for, flash, request, g, send_from_directory, abort, Response
 from flask.globals import request_ctx
 from flask.logging import default_handler
 from flask_login import LoginManager, current_user, logout_user
@@ -379,6 +379,17 @@ def create_app():
     @app.route('/llms.txt')
     def llms_txt():
         return send_from_directory(app.static_folder, 'llms.txt', mimetype='text/plain')
+
+    from services.indexnow import IndexNowKeyConverter, configured_key
+    app.url_map.converters['indexnow'] = IndexNowKeyConverter
+
+    @app.route('/<indexnow:indexnow_key>.txt')
+    def indexnow_key_file(indexnow_key):
+        """IndexNow ownership file. 404 until INDEXNOW_KEY is set."""
+        expected = configured_key()
+        if not expected or indexnow_key != expected:
+            abort(404)
+        return Response(expected, mimetype='text/plain')
 
     @app.before_request
     def redirect_legacy_public_hosts():
