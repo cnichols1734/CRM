@@ -1,4 +1,5 @@
 {% from "components/seo_meta.html" import public_seo %}
+{% from "components/public_assets.html" import icon, public_logo with context %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -97,66 +98,9 @@
     }
     </script>
 
-    <!-- Favicon -->
-    <link rel="icon" href="{{ url_for('static', filename='images/favicon.svg') }}" type="image/svg+xml">
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='images/favicon.png') }}">
-    <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/apple-touch-icon.png') }}">
-
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap" rel="stylesheet">
-
-    <!-- Font Awesome -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['DM Sans', 'system-ui', 'sans-serif'],
-                    },
-                    colors: {
-                        brand: {
-                            50: '#f0f4f8',
-                            100: '#d9e2ec',
-                            200: '#bcccdc',
-                            300: '#9fb3c8',
-                            400: '#829ab1',
-                            500: '#627d98',
-                            600: '#486581',
-                            700: '#334e68',
-                            800: '#243b53',
-                            900: '#102a43',
-                        },
-                        accent: {
-                            50: '#fff7ed',
-                            100: '#ffedd5',
-                            200: '#fed7aa',
-                            300: '#fdba74',
-                            400: '#fb923c',
-                            500: '#f97316',
-                            600: '#ea580c',
-                            700: '#c2410c',
-                        },
-                        warm: {
-                            50: '#fefce8',
-                            100: '#fef9c3',
-                            200: '#fef08a',
-                            300: '#fde047',
-                            400: '#facc15',
-                            500: '#eab308',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
+    {% include "components/public_head.html" %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/public-sales.css') }}">
+    {% include "components/public_css.html" %}
 </head>
 
 <body class="sales-page font-sans antialiased text-brand-800">
@@ -168,7 +112,7 @@
             <div class="flex items-center justify-between h-16 md:h-20">
                 <!-- Logo -->
                 <a href="/" class="flex items-center">
-                    <img src="{{ url_for('static', filename='images/logo_agentflow_light.png') }}" alt="AgentFlow" class="h-8 md:h-10 w-auto object-contain" width="213" height="40" />
+                    {{ public_logo('light') }}
                 </a>
 
                 <!-- Desktop Nav Links -->
@@ -185,13 +129,13 @@
                     </a>
                     <a href="{{ url_for('auth.register') }}" class="btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-white font-semibold rounded-xl">
                         Start Free
-                        <i class="fas fa-arrow-right text-sm"></i>
+                        {{ icon('arrow-right', 'text-sm') }}
                     </a>
                 </div>
 
                 <!-- Mobile Menu Button -->
                 <button id="mobileMenuBtn" aria-label="Open navigation" aria-expanded="false" aria-controls="mobileMenu" class="md:hidden p-2 text-brand-700 hover:text-brand-900">
-                    <i class="fas fa-bars text-xl"></i>
+                    {{ icon('bars', 'text-xl') }}
                 </button>
             </div>
         </div>
@@ -203,7 +147,7 @@
         <div id="mobileMenu" inert class="mobile-menu fixed top-0 right-0 w-80 h-screen md:hidden z-50" style="background-color: #ffffff;">
             <div class="p-6 h-full bg-white">
                 <button id="closeMobileMenu" aria-label="Close navigation" class="absolute top-4 right-4 p-2 text-brand-600 hover:text-brand-900 z-10">
-                    <i class="fas fa-times text-xl"></i>
+                    {{ icon('times', 'text-xl') }}
                 </button>
 
                 <div class="mt-12 space-y-6">
@@ -243,7 +187,7 @@
                     <div class="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
                         <a href="{{ url_for('auth.register') }}" class="btn-primary inline-flex items-center justify-center gap-2 px-8 py-4 text-white font-semibold text-lg rounded-xl">
                             Start Free
-                            <i class="fas fa-arrow-right"></i>
+                            {{ icon('arrow-right') }}
                         </a>
                         <a href="#how-it-works" class="inline-flex items-center justify-center gap-2 px-8 py-4 bg-white text-brand-700 font-semibold text-lg rounded-xl border-2 border-brand-200 hover:border-brand-300 hover:bg-brand-50 transition-colors">
 
@@ -278,15 +222,15 @@
             <div class="flex flex-col md:flex-row items-center justify-center gap-4 md:gap-12 text-center">
                 <div class="flex flex-wrap items-center justify-center gap-x-8 gap-y-3 text-brand-400">
                     <div class="flex items-center gap-2">
-                        <i class="fas fa-check text-accent-400"></i>
+                        {{ icon('check', 'text-accent-400') }}
                         <span class="text-sm">Contacts, notes, and tasks together</span>
                     </div>
                     <div class="flex items-center gap-2">
-                        <i class="fas fa-check text-accent-400"></i>
+                        {{ icon('check', 'text-accent-400') }}
                         <span class="text-sm">B.O.B. can take action in the CRM</span>
                     </div>
                     <div class="flex items-center gap-2">
-                        <i class="fas fa-check text-accent-400"></i>
+                        {{ icon('check', 'text-accent-400') }}
                         <span class="text-sm">Gmail and Google Calendar included</span>
                     </div>
                 </div>
@@ -339,15 +283,15 @@
                     </div>
                     <ul class="space-y-3 text-brand-600">
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Works with your AgentFlow data
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Takes actions inside the CRM
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             25 messages a day on the <a href="{{ url_for('main.free_real_estate_crm') }}" class="text-brand-800 underline underline-offset-2 hover:text-accent-600">free plan</a>
                         </li>
                     </ul>
@@ -360,7 +304,7 @@
                 <!-- Contacts -->
                 <div class="feature-card bg-white rounded-2xl p-6 lg:p-8 border border-brand-100">
                     <div class="w-14 h-14 rounded-xl flex items-center justify-center mb-5">
-                        <i class="fas fa-address-book text-white text-xl"></i>
+                        {{ icon('address-book', 'text-white text-xl') }}
                     </div>
                     <h3 class="text-xl font-semibold text-brand-900 mb-3">Know who you're talking to and what happened last</h3>
                     <p class="text-brand-600 mb-4">
@@ -371,15 +315,15 @@
                     </p>
                     <ul class="space-y-2 text-sm text-brand-600">
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Up to 10,000 contacts on the free plan
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Notes and activity history
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Groups, search, and filters
                         </li>
                     </ul>
@@ -388,7 +332,7 @@
                 <!-- Tasks and follow-ups -->
                 <div class="feature-card bg-white rounded-2xl p-6 lg:p-8 border border-brand-100">
                     <div class="w-14 h-14 rounded-xl flex items-center justify-center mb-5">
-                        <i class="fas fa-tasks text-white text-xl"></i>
+                        {{ icon('tasks', 'text-white text-xl') }}
                     </div>
                     <h3 class="text-xl font-semibold text-brand-900 mb-3">Don't let the next step disappear</h3>
                     <p class="text-brand-600 mb-4">
@@ -399,15 +343,15 @@
                     </p>
                     <ul class="space-y-2 text-sm text-brand-600">
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Due dates and reminders
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Priorities
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Email reminders
                         </li>
                     </ul>
@@ -448,7 +392,7 @@
                 <!-- Dashboard -->
                 <div class="feature-card bg-white rounded-2xl p-6 lg:p-8 border border-brand-100">
                     <div class="w-14 h-14 rounded-xl flex items-center justify-center mb-5">
-                        <i class="fas fa-table-columns text-white text-xl"></i>
+                        {{ icon('table-columns', 'text-white text-xl') }}
                     </div>
                     <h3 class="text-xl font-semibold text-brand-900 mb-3">See what needs your attention</h3>
                     <p class="text-brand-600 mb-4">
@@ -456,15 +400,15 @@
                     </p>
                     <ul class="space-y-2 text-sm text-brand-600">
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Contact counts and groups
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Upcoming tasks
                         </li>
                         <li class="flex items-center gap-2">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Estimated commission on your contacts
                         </li>
                     </ul>
@@ -490,7 +434,7 @@
                     <div class="grid lg:grid-cols-2 gap-8 lg:gap-12 items-center">
                         <div>
                             <div class="w-14 h-14 rounded-xl flex items-center justify-center mb-5">
-                                <i class="fas fa-file-contract text-white text-xl"></i>
+                                {{ icon('file-contract', 'text-white text-xl') }}
                             </div>
                             <h3 class="text-2xl lg:text-3xl font-semibold text-brand-900 mb-3">Keep the deal with the client</h3>
                             <p class="text-brand-600 text-lg leading-relaxed">
@@ -499,19 +443,19 @@
                         </div>
                         <ul class="space-y-3 text-brand-600">
                             <li class="flex items-center gap-2">
-                                <i class="fas fa-check text-green-500"></i>
+                                {{ icon('check', 'text-green-500') }}
                                 Transaction stages
                             </li>
                             <li class="flex items-center gap-2">
-                                <i class="fas fa-check text-green-500"></i>
+                                {{ icon('check', 'text-green-500') }}
                                 Deal overview
                             </li>
                             <li class="flex items-center gap-2">
-                                <i class="fas fa-check text-green-500"></i>
+                                {{ icon('check', 'text-green-500') }}
                                 Commission tracking
                             </li>
                             <li class="flex items-center gap-2">
-                                <i class="fas fa-check text-green-500"></i>
+                                {{ icon('check', 'text-green-500') }}
                                 Documents attached to the transaction
                             </li>
                         </ul>
@@ -582,7 +526,7 @@
             <div class="text-center mt-16">
                 <a href="{{ url_for('auth.register') }}" class="btn-primary inline-flex items-center gap-2 px-8 py-4 text-white font-semibold text-lg rounded-xl">
                     Start Free
-                    <i class="fas fa-arrow-right"></i>
+                    {{ icon('arrow-right') }}
                 </a>
             </div>
         </div>
@@ -630,7 +574,7 @@
                 <div class="bg-white rounded-2xl p-8 border-2 border-brand-200 flex flex-col h-full relative overflow-hidden">
                     <div class="flex items-center gap-3 mb-4">
                         <div class="w-12 h-12 bg-brand-100 rounded-xl flex items-center justify-center">
-                            <i class="fas fa-seedling text-brand-600 text-xl"></i>
+                            {{ icon('seedling', 'text-brand-600 text-xl') }}
                         </div>
                         <div>
                             <h3 class="text-2xl font-semibold text-brand-900">Free</h3>
@@ -645,39 +589,39 @@
 
                     <ul class="space-y-3 flex-grow">
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             1 user
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Up to 10,000 contacts
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Tasks and follow-ups
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Notes and contact history
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Groups, search, and filters
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Gmail sending
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             Google Calendar task sync
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             B.O.B. with 25 messages a day
                         </li>
                         <li class="flex items-center gap-3 text-brand-700">
-                            <i class="fas fa-check text-green-500"></i>
+                            {{ icon('check', 'text-green-500') }}
                             B.O.B. through Telegram
                         </li>
                     </ul>
@@ -699,7 +643,7 @@
 
                     <div class="flex items-center gap-3 mb-4">
                         <div class="w-12 h-12 bg-accent-500 rounded-xl flex items-center justify-center">
-                            <i class="fas fa-users text-white text-xl"></i>
+                            {{ icon('users', 'text-white text-xl') }}
                         </div>
                         <div>
                             <h3 class="text-2xl font-semibold text-white">Pro</h3>
@@ -713,23 +657,23 @@
 
                     <ul class="space-y-3 flex-grow">
                         <li class="flex items-center gap-3 text-white">
-                            <i class="fas fa-check text-accent-400"></i>
+                            {{ icon('check', 'text-accent-400') }}
                             More users
                         </li>
                         <li class="flex items-center gap-3 text-white">
-                            <i class="fas fa-check text-accent-400"></i>
+                            {{ icon('check', 'text-accent-400') }}
                             Unlimited B.O.B.
                         </li>
                         <li class="flex items-center gap-3 text-white">
-                            <i class="fas fa-check text-accent-400"></i>
+                            {{ icon('check', 'text-accent-400') }}
                             Daily to-do and action plans
                         </li>
                         <li class="flex items-center gap-3 text-white">
-                            <i class="fas fa-check text-accent-400"></i>
+                            {{ icon('check', 'text-accent-400') }}
                             Transaction management
                         </li>
                         <li class="flex items-center gap-3 text-white">
-                            <i class="fas fa-check text-accent-400"></i>
+                            {{ icon('check', 'text-accent-400') }}
                             Team invites
                         </li>
                     </ul>
@@ -794,10 +738,10 @@
             <div class="flex flex-col sm:flex-row gap-4 justify-center">
                 <a href="{{ url_for('auth.register') }}" class="inline-flex items-center justify-center gap-2 px-10 py-4 bg-white text-accent-600 font-semibold text-lg rounded-xl transition-colors">
                     Start Free
-                    <i class="fas fa-arrow-right"></i>
+                    {{ icon('arrow-right') }}
                 </a>
                 <button onclick="openContactUsModal('landing')" class="inline-flex items-center justify-center gap-2 px-10 py-4 bg-transparent text-white font-semibold text-lg rounded-xl border-2 border-white/40 hover:bg-white/10 transition-colors">
-                    <i class="fas fa-envelope"></i>
+                    {{ icon('envelope') }}
                     Contact Us
                 </button>
             </div>
@@ -814,7 +758,7 @@
                 <!-- Logo -->
                 <div class="flex items-center">
                     {# Footer sits on a dark band. Use the light-on-dark mark. #}
-                    <img src="{{ url_for('static', filename='images/logo_agentflow_dark.png') }}" alt="AgentFlow" class="h-8 md:h-10 w-auto object-contain" width="213" height="40" />
+                    {{ public_logo('dark', lazy=true) }}
                 </div>
 
                 <!-- Links -->

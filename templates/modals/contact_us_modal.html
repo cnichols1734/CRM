@@ -1,17 +1,23 @@
+{% from "components/public_assets.html" import icon with context %}
+<style>
+@media (prefers-reduced-motion: reduce) {
+    #contactSubmitBtn .public-icon { animation: none !important; }
+}
+</style>
 <!-- Contact Us Modal -->
 <div id="contactUsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] hidden opacity-0 transition-opacity duration-300">
     <div class="min-h-screen px-4 flex items-center justify-center">
         <div class="relative bg-white rounded-3xl shadow-2xl w-full max-w-2xl t-modal" id="contactUsModalContent" role="dialog">
             <!-- Close Button -->
             <button onclick="closeContactUsModal()" class="absolute -top-3 -right-3 w-10 h-10 bg-white hover:bg-gray-50 text-gray-400 hover:text-gray-600 rounded-full shadow-lg flex items-center justify-center transition-all group z-10">
-                <i class="fas fa-times text-lg group-hover:rotate-90 transition-transform duration-300"></i>
+                {{ icon('times', 'text-lg group-hover:rotate-90 transition-transform duration-300') }}
             </button>
             
             <!-- Header -->
             <div class="px-8 pt-8 pb-6 border-b border-gray-100">
                 <div class="flex items-center justify-center mb-4">
                     <div class="w-14 h-14 bg-gradient-to-br from-accent-500 to-accent-600 rounded-2xl flex items-center justify-center shadow-lg shadow-accent-500/20">
-                        <i class="fas fa-comment-dots text-white text-2xl"></i>
+                        {{ icon('comment-dots', 'text-white text-2xl') }}
                     </div>
                 </div>
                 <h2 class="text-3xl font-bold text-brand-900 text-center mb-2">Get in touch</h2>
@@ -74,7 +80,7 @@
                         >
                         {% if current_user.is_authenticated %}
                         <div class="absolute right-3 top-1/2 -translate-y-1/2">
-                            <i class="fas fa-check text-green-500 text-sm"></i>
+                            {{ icon('check', 'text-green-500 text-sm') }}
                         </div>
                         {% endif %}
                     </div>
@@ -86,7 +92,7 @@
                     class="w-full px-6 py-3.5 bg-gradient-to-r from-accent-500 to-accent-600 text-white font-semibold rounded-xl hover:from-accent-600 hover:to-accent-700 transition-all duration-200 shadow-lg shadow-accent-500/30 hover:shadow-xl hover:shadow-accent-500/40 flex items-center justify-center gap-2 group"
                     id="contactSubmitBtn"
                 >
-                    <i class="fas fa-paper-plane group-hover:translate-x-0.5 transition-transform"></i>
+                    {{ icon('paper-plane', 'group-hover:translate-x-0.5 transition-transform') }}
                     Send Message
                 </button>
             </form>
@@ -184,7 +190,7 @@ document.getElementById('contactUsForm')?.addEventListener('submit', async funct
     
     // Show loading state
     submitBtn.disabled = true;
-    submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending...';
+    submitBtn.innerHTML = '{{ icon("spinner", "animate-spin") }} Sending...';
     
     const formData = new FormData(this);
     const data = {
@@ -207,7 +213,7 @@ document.getElementById('contactUsForm')?.addEventListener('submit', async funct
         
         if (response.ok) {
             // Success state
-            submitBtn.innerHTML = '<i class="fas fa-check"></i> Message Sent!';
+            submitBtn.innerHTML = '{{ icon('check') }} Message Sent!';
             submitBtn.classList.remove('from-accent-500', 'to-accent-600', 'hover:from-accent-600', 'hover:to-accent-700');
             submitBtn.classList.add('from-green-600', 'to-green-700');
             
