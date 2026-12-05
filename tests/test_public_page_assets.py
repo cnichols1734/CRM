@@ -68,3 +68,9 @@ class TestAppPagesUnchanged:
         assert PLAY_CDN not in html
         assert PUBLIC_CSS not in html
         assert FA_CDN not in html
+
+    def test_contact_modal_stops_spinner_when_motion_is_reduced(self, client, seed):
+        html = _html(client.get("/login"))
+        assert "#contactSubmitBtn .public-icon" in html
+        assert "prefers-reduced-motion: reduce" in html
+        assert "animation: none" in html

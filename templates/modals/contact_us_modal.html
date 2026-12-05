@@ -1,4 +1,9 @@
 {% from "components/public_assets.html" import icon with context %}
+<style>
+@media (prefers-reduced-motion: reduce) {
+    #contactSubmitBtn .public-icon { animation: none !important; }
+}
+</style>
 <!-- Contact Us Modal -->
 <div id="contactUsModal" class="fixed inset-0 bg-black/50 backdrop-blur-sm z-[9999] hidden opacity-0 transition-opacity duration-300">
     <div class="min-h-screen px-4 flex items-center justify-center">
