@@ -65,7 +65,7 @@ Disallow: /registration-status
 Disallow: /health
 Disallow: /health/ui
 
-# Training crawlers. Allowed today. Christopher decides whether to keep this.
+# Model training crawlers. Allowed.
 User-agent: GPTBot
 User-agent: ClaudeBot
 User-agent: Google-Extended
