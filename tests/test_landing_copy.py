@@ -263,6 +263,18 @@ class TestLandingLeftoverCopy:
             '"description": "AgentFlow is a CRM built for real estate agents, by agents. Contacts, tasks, follow-up, and B.O.B. on a free plan. No card."'
         ) == 2
 
+    def test_llms_txt_blockquote_matches_home_meta(self):
+        meta = (
+            "AgentFlow is a CRM built for real estate agents, by agents. "
+            "Contacts, tasks, follow-up, and B.O.B. on a free plan. No card."
+        )
+        assert f'description="{meta}"' in LANDING
+        lines = LLMS.splitlines()
+        assert lines[0] == "# AgentFlow"
+        assert lines[1] == ""
+        assert lines[2] == f"> {meta}"
+        assert LLMS.count(f"> {meta}") == 1
+
     def test_public_limits_do_not_contradict_home(self):
         for source in (LANDING, REGISTER, FREE_CRM, LLMS):
             assert "10,000 contacts" in source
