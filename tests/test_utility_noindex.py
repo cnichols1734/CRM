@@ -46,23 +46,132 @@ Disallow: /registration-status
 Disallow: /health
 Disallow: /health/ui
 
-User-agent: GPTBot
-Allow: /
-
+# AI search, answer and user-request bots. Allowed so AgentFlow can be found and cited.
+User-agent: OAI-SearchBot
 User-agent: ChatGPT-User
-Allow: /
-
+User-agent: Claude-SearchBot
+User-agent: Claude-User
 User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: DuckAssistBot
+User-agent: MistralAI-User
+User-agent: MistralAI-Index
+User-agent: Amzn-SearchBot
+User-agent: Amzn-User
 Allow: /
+Disallow: /dashboard
+Disallow: /reset_password
+Disallow: /registration-status
+Disallow: /health
+Disallow: /health/ui
 
+# Model training crawlers. Allowed.
+User-agent: GPTBot
 User-agent: ClaudeBot
-Allow: /
-
 User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+User-agent: Meta-ExternalAgent
+User-agent: Amazonbot
+User-agent: MistralAI-Training
+User-agent: Bytespider
 Allow: /
+Disallow: /dashboard
+Disallow: /reset_password
+Disallow: /registration-status
+Disallow: /health
+Disallow: /health/ui
 
 Sitemap: https://agentflow.origentechnolog.com/sitemap.xml
 """
+
+# Live and repo Disallows as of this change. Named groups must repeat them
+# because RFC 9309 crawlers ignore the * group once they match a named one.
+UTILITY_DISALLOWS = (
+    "/dashboard",
+    "/reset_password",
+    "/registration-status",
+    "/health",
+    "/health/ui",
+)
+
+AI_SEARCH_USER_AGENTS = (
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "Claude-SearchBot",
+    "Claude-User",
+    "PerplexityBot",
+    "Perplexity-User",
+    "DuckAssistBot",
+    "MistralAI-User",
+    "MistralAI-Index",
+    "Amzn-SearchBot",
+    "Amzn-User",
+)
+
+TRAINING_USER_AGENTS = (
+    "GPTBot",
+    "ClaudeBot",
+    "Google-Extended",
+    "Applebot-Extended",
+    "CCBot",
+    "Meta-ExternalAgent",
+    "Amazonbot",
+    "MistralAI-Training",
+    "Bytespider",
+)
+
+
+def parse_robots_groups(text):
+    """Split robots.txt into RFC 9309 groups of agents plus Allow/Disallow rules."""
+    groups = []
+    agents = []
+    allows = []
+    disallows = []
+    in_rules = False
+
+    def flush():
+        nonlocal agents, allows, disallows, in_rules
+        if agents:
+            groups.append(
+                {
+                    "agents": tuple(agents),
+                    "allows": tuple(allows),
+                    "disallows": tuple(disallows),
+                }
+            )
+        agents = []
+        allows = []
+        disallows = []
+        in_rules = False
+
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            if not line and in_rules:
+                flush()
+            continue
+        key, _, value = line.partition(":")
+        field = key.strip().lower()
+        path = value.strip()
+        if field == "sitemap":
+            flush()
+            continue
+        if field == "user-agent":
+            if in_rules:
+                flush()
+            agents.append(path)
+            continue
+        if field == "allow":
+            in_rules = True
+            allows.append(path)
+            continue
+        if field == "disallow":
+            in_rules = True
+            disallows.append(path)
+            continue
+    flush()
+    return groups
 
 PINNED_SITEMAP_LASTMODS = {
     "https://agentflow.origentechnolog.com/": "2026-12-03",
@@ -131,6 +240,19 @@ class TestRobotsAndSitemapUntouched:
         resp = client.get("/robots.txt")
         assert resp.status_code == 200
         assert resp.get_data(as_text=True) == PINNED_ROBOTS
+
+    def test_named_robots_groups_carry_utility_disallows(self, client):
+        text = client.get("/robots.txt").get_data(as_text=True)
+        groups = parse_robots_groups(text)
+        named = [group for group in groups if group["agents"] != ("*",)]
+        assert named
+        named_agents = [agent for group in named for agent in group["agents"]]
+        for agent in AI_SEARCH_USER_AGENTS + TRAINING_USER_AGENTS:
+            assert agent in named_agents, agent
+        for group in groups:
+            assert "/" not in group["disallows"], group["agents"]
+            assert "/" in group["allows"], group["agents"]
+            assert group["disallows"] == UTILITY_DISALLOWS, group["agents"]
 
     def test_served_sitemap_preserves_lastmods_and_locs(self, client):
         from xml.etree import ElementTree as ET
