@@ -28,6 +28,9 @@ os.environ['APP_BASE_URL'] = 'https://agentflow.origentechnolog.com'
 # .env from injecting mail or storage credentials into Config and pytest.
 for _service_key in ('SENDGRID_API_KEY', 'MAIL_PASSWORD', 'MAIL_USERNAME', 'SUPABASE_URL', 'SUPABASE_KEY'):
     os.environ[_service_key] = ''
+# Blank, do not unset: an empty value stops dotenv from loading a real key
+# into the IndexNow route during pytest.
+os.environ['INDEXNOW_KEY'] = ''
 
 from app import create_app
 from models import (
