@@ -70,7 +70,7 @@ PINNED_SITEMAP_LASTMODS = {
     "https://agentflow.origentechnolog.com/free-real-estate-crm": "2026-12-03",
     "https://agentflow.origentechnolog.com/follow-up-boss-alternative": "2026-09-07",
     "https://agentflow.origentechnolog.com/wise-agent-alternative": "2026-09-07",
-    "https://agentflow.origentechnolog.com/kvcore-alternative": "2026-09-07",
+    "https://agentflow.origentechnolog.com/kvcore-alternative": "2026-12-05",
 }
 
 
