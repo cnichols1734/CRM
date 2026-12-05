@@ -1,6 +1,6 @@
 # AgentFlow
 
-AgentFlow is a CRM built for real estate agents, by agents. Contacts, tasks, follow-up, and B.O.B. on a free plan. No card.
+> AgentFlow is a CRM built for real estate agents, by agents. Contacts, tasks, follow-up, and B.O.B. on a free plan. No card.
 
 AgentFlow is a free CRM for real estate agents. Use it to organize contacts, manage tasks, and keep follow-ups from slipping. Paid features come later. Nothing paid is for sale today. Pro is coming soon.
 
@@ -13,11 +13,14 @@ AgentFlow is a free CRM for real estate agents. Use it to organize contacts, man
 - B.O.B. is the built-in assistant. Tell it what you need done in the CRM. It can find and update contacts, manage tasks, log activity, organize clients, and much more. 25 messages a day on the free plan.
 - Message B.O.B. on Telegram after you scan a QR from your profile.
 
-## Public pages
+## Pages
 
-- https://agentflow.origentechnolog.com/
-- https://agentflow.origentechnolog.com/terms-privacy
-- https://agentflow.origentechnolog.com/free-real-estate-crm
-- https://agentflow.origentechnolog.com/follow-up-boss-alternative
-- https://agentflow.origentechnolog.com/wise-agent-alternative
-- https://agentflow.origentechnolog.com/kvcore-alternative
+- [Free real estate CRM](https://agentflow.origentechnolog.com/free-real-estate-crm): what the free plan includes and how it compares with paid CRMs
+- [Home](https://agentflow.origentechnolog.com/): what AgentFlow does and the free plan
+- [Follow Up Boss alternative](https://agentflow.origentechnolog.com/follow-up-boss-alternative): AgentFlow compared with Follow Up Boss
+- [Wise Agent alternative](https://agentflow.origentechnolog.com/wise-agent-alternative): AgentFlow compared with Wise Agent
+- [kvCORE alternative](https://agentflow.origentechnolog.com/kvcore-alternative): AgentFlow compared with kvCORE, now BoldTrail
+
+## Optional
+
+- [Terms and privacy](https://agentflow.origentechnolog.com/terms-privacy): terms of service and privacy policy

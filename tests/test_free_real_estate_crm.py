@@ -153,7 +153,12 @@ class TestFreeRealEstateCrmRoute:
     def test_llms_txt_lists_the_page(self, client):
         resp = client.get("/llms.txt")
         assert resp.status_code == 200
+        assert resp.mimetype == "text/plain"
         text = resp.get_data(as_text=True)
+        assert text.endswith("\n")
+        assert "## Public pages" not in text
+        assert "## Pages" in text
+        assert "## Optional" in text
         for path in ['/free-real-estate-crm', '/follow-up-boss-alternative',
                      '/wise-agent-alternative', '/kvcore-alternative']:
             assert f'https://agentflow.origentechnolog.com{path}' in text
