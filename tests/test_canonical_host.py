@@ -1,4 +1,5 @@
 """Canonical host, sitemap/robots/llms URLs, and www redirects."""
+import re
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -21,6 +22,18 @@ PUBLIC_PATHS = (
     "/kvcore-alternative",
 )
 SHARE_IMAGE = "https://agentflow.origentechnolog.com/static/images/og-share.png"
+LLMS_LINK = re.compile(
+    r"^- \[([^\]]+)\]\((https://agentflow\.origentechnolog\.com[^)]+)\): .+$",
+    re.M,
+)
+PUBLIC_LLMS_URLS = (
+    "https://agentflow.origentechnolog.com/",
+    "https://agentflow.origentechnolog.com/terms-privacy",
+    "https://agentflow.origentechnolog.com/free-real-estate-crm",
+    "https://agentflow.origentechnolog.com/follow-up-boss-alternative",
+    "https://agentflow.origentechnolog.com/wise-agent-alternative",
+    "https://agentflow.origentechnolog.com/kvcore-alternative",
+)
 
 
 def test_default_app_base_url_is_agentflow():
@@ -54,20 +67,33 @@ def test_robots_sitemap_points_at_agentflow():
 
 def test_llms_txt_lists_agentflow_public_pages():
     text = LLMS.read_text()
-    for path in (
-        "/",
-        "/terms-privacy",
-        "/free-real-estate-crm",
-        "/follow-up-boss-alternative",
-        "/wise-agent-alternative",
-        "/kvcore-alternative",
-    ):
-        url = f"https://agentflow.origentechnolog.com{path if path != '/' else '/'}"
+    for url in PUBLIC_LLMS_URLS:
         assert url in text
     assert "https://agentflow.origentechnolog.com/register" not in text
     assert "https://agentflow.origentechnolog.com/login" not in text
     assert "www.origentechnolog.com" not in text
     assert "https://agentflow.origentechnolog.com/dashboard" not in text
+
+
+def test_llms_txt_uses_markdown_link_lists():
+    text = LLMS.read_text()
+    assert "## Public pages" not in text
+    assert "## Pages" in text
+    assert "## Optional" in text
+    assert re.search(r"^- https?://", text, re.M) is None
+    links = LLMS_LINK.findall(text)
+    urls = [url for _title, url in links]
+    assert len(urls) == len(set(urls)) == 6
+    assert set(urls) == set(PUBLIC_LLMS_URLS)
+    pages, optional = text.split("## Pages", 1)[1].split("## Optional", 1)
+    page_urls = [url for _title, url in LLMS_LINK.findall(pages)]
+    optional_urls = [url for _title, url in LLMS_LINK.findall(optional)]
+    assert "https://agentflow.origentechnolog.com/terms-privacy" in optional_urls
+    assert "https://agentflow.origentechnolog.com/" in page_urls
+    assert "https://agentflow.origentechnolog.com/terms-privacy" not in page_urls
+    link_lines = [line for line in text.splitlines() if line.startswith("- [")]
+    assert link_lines
+    assert all(LLMS_LINK.match(line) for line in link_lines)
 
 
 def test_www_get_redirects_to_agentflow(client):
