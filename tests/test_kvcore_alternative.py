@@ -102,7 +102,7 @@ SECTION_HEADINGS = (
 )
 HERO_LINES = (
     "kvCORE is now BoldTrail, from Inside Real Estate. It is a large real estate platform for agents, teams and brokerages. Pricing is quote-only. There is no published free plan. It is built for a lot more than a solo agent's daily CRM work.",
-    "AgentFlow gives individual agents a simpler place to manage contacts, tasks, follow-ups, with a free plan you can keep using.",
+    "AgentFlow gives individual agents a simpler place to manage contacts, tasks and follow-ups, with a free real estate CRM you can keep using.",
     "No credit card required.",
     "Free plan · 1 user · Up to 10,000 contacts · 25 B.O.B. messages per day",
 )
@@ -272,18 +272,18 @@ class TestKvcoreAlternativeCopy:
         html = client.get(PAGE_PATH).get_data(as_text=True)
         hero = _hero_section(html)
         links = re.findall(
-            r'<a href="/free-real-estate-crm"[^>]*>free plan</a>',
+            r'<a href="/free-real-estate-crm"[^>]*>free real estate CRM</a>',
             hero,
         )
         assert len(links) == 1
         assert len(re.findall(
-            r'<a href="/free-real-estate-crm"[^>]*>free plan</a>',
+            r'<a href="/free-real-estate-crm"[^>]*>free real estate CRM</a>',
             html,
         )) == 1
         assert HERO_LINES[1] in _visible_copy(hero)
         assert (
             '<a href="{{ url_for(\'main.free_real_estate_crm\') }}" '
-            'class="text-brand-800 underline underline-offset-2 hover:text-accent-600">free plan</a>'
+            'class="text-brand-800 underline underline-offset-2 hover:text-accent-600">free real estate CRM</a>'
         ) in PAGE
         assert HERO_LINES[3] in hero
         assert "There is no published free plan." in hero
