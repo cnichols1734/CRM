@@ -6,7 +6,8 @@
     "node": "20"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && npm run build:public",
+    "build:public": "tailwindcss -c tailwind.public.config.js -i frontend/public.css -o static/css/public.css --minify",
     "dev": "vite build --watch"
   },
   "dependencies": {
