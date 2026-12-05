@@ -12,11 +12,11 @@ FUB = (ROOT / "templates" / "follow_up_boss_alternative.html").read_text()
 FREE_LIMITS = get_tier_defaults("free")
 
 PAGE_PATH = "/kvcore-alternative"
-TITLE = "kvCORE Alternative for Real Estate Agents | AgentFlow"
+TITLE = "kvCORE Alternative: A Free CRM for Solo Agents | AgentFlow"
 H1 = "Looking for a kvCORE alternative?"
 META = (
-    "kvCORE is now BoldTrail. See how AgentFlow compares: a free plan with up to 10,000 contacts "
-    "and B.O.B., its built-in AI assistant."
+    "kvCORE is now BoldTrail, and its price is quote-only. Here is what it covers, "
+    "what to ask for in a quote, and how a free CRM for agents compares."
 )
 BANNED_SLOP = (
     "unlock",
@@ -41,11 +41,11 @@ BANNED_SLOP = (
 FAQ_ITEMS = (
     (
         "How much does kvCORE / BoldTrail cost?",
-        "They do not publish a standard public price. Their pricing page is quote-only (Talk to Sales). Their blog says they don't publish standard public pricing.",
+        "They do not publish a standard public price. Their pricing page is quote-only (Talk to Sales), and their blog says cost depends on team size, market, features, and whether you get it through a brokerage.\n\nThat blog also says BoldTrail has historically charged an onboarding fee, and that BackOffice, recruiting and marketplace add-ons are priced separately. Ask for all of it in writing.",
     ),
     (
         "Is kvCORE the same as BoldTrail?",
-        "BoldTrail is the current product. kvCORE is the earlier name.",
+        "Not exactly. BoldTrail's own FAQ calls it the next generation of kvCORE: the same underlying architecture, a new interface, and added AI features.\n\nExisting kvCORE users kept their contacts, data and workflows. BoldTrail also says reviews from before mid-2024 describe kvCORE, not BoldTrail.",
     ),
     (
         "Is AgentFlow really free?",
@@ -62,6 +62,10 @@ FAQ_ITEMS = (
     (
         "Is AgentFlow a full replacement for kvCORE / BoldTrail?",
         "That depends. If you need IDX websites, lead generation, recruiting, BackOffice, or the rest of the BoldTrail ecosystem, AgentFlow doesn't currently try to duplicate all of that.",
+    ),
+    (
+        "Is BoomTown the same as kvCORE?",
+        "No. They were separate products until Inside Real Estate bought BoomTown in 2023. BoldTrail's blog says the standalone BoomTown platform is being phased out.",
     ),
 )
 FAKE_SEO_QUESTIONS = (
@@ -87,10 +91,13 @@ TABLE_ROWS = (
 )
 SECTION_HEADINGS = (
     "AgentFlow vs. kvCORE / BoldTrail",
+    "What kvCORE and BoldTrail cost",
     "The biggest difference is what you actually need",
     "Then there's B.O.B.",
     "When BoldTrail is probably the better fit",
     "When AgentFlow may be the better fit",
+    "BoomTown vs kvCORE",
+    "kvCORE competitors that publish a price",
     "Common questions",
 )
 HERO_LINES = (
@@ -101,12 +108,9 @@ HERO_LINES = (
 )
 DISCLAIMER = (
     "kvCORE and BoldTrail are trademarks of their owners. AgentFlow is not affiliated. "
-    "Facts from boldtrail.com as of 2026-08-18."
+    "Facts from boldtrail.com as of 2026-12-05."
 )
-BOOMTOWN_LINE = (
-    "Inside Real Estate acquired BoomTown in 2023 and official BoldTrail pages say "
-    "BoomTown is being folded into BoldTrail."
-)
+BOOMTOWN_LINE = "Inside Real Estate acquired BoomTown in 2023."
 BOB_SECTION_LINES = (
     "Then there's B.O.B.",
     "B.O.B. is the AI assistant built into AgentFlow.",
@@ -249,7 +253,7 @@ class TestKvcoreAlternativeCopy:
         assert DISCLAIMER in PAGE
         assert PAGE.count(DISCLAIMER) == 1
         assert BOOMTOWN_LINE in PAGE
-        assert PAGE.count("BoomTown") == 2
+        assert PAGE.count("BoomTown") == 12
 
     def test_h1_is_the_human_line(self, client):
         html = client.get(PAGE_PATH).get_data(as_text=True)
@@ -369,15 +373,28 @@ class TestKvcoreAlternativeCopy:
         )
         assert page_without_json_ld.lower().count("kvcore alternative") <= 3
 
-    def test_boomtown_is_one_quiet_factual_sentence(self):
+    def test_boomtown_section_is_factual_and_unlinked(self):
         assert BOOMTOWN_LINE in PAGE
         assert PAGE.count(BOOMTOWN_LINE) == 1
-        assert PAGE.count("BoomTown") == 2
+        assert PAGE.count("BoomTown") == 12
+        assert "BoomTown vs kvCORE" in PAGE
         assert "/boomtown-alternative" not in PAGE
         assert "url_for('main.boomtown" not in PAGE
         lowered = PAGE.lower()
         assert "moved on" not in lowered
         assert "migration deadline" not in lowered
+
+    def test_cost_section_is_boldtrail_sourced_only(self):
+        visible = _visible_copy(PAGE)
+        assert "onboarding fee" in visible
+        assert "eXp Realty" in visible
+        assert "$" not in visible
+        assert "boldtrail costs" not in PAGE.lower()
+        assert "Sources: boldtrail.com/blog/blog-boldtrail-pricing" in PAGE
+
+    def test_sibling_links(self):
+        assert PAGE.count("url_for('main.follow_up_boss_alternative')") == 2
+        assert PAGE.count("url_for('main.wise_agent_alternative')") == 2
 
     def test_footer_disclaimer_is_the_only_added_legal_line(self):
         visible = _visible_copy(PAGE)
@@ -406,8 +423,8 @@ class TestKvcoreAlternativeCopy:
         assert '"@type": "FAQPage"' in PAGE
         assert '"@type": "BreadcrumbList"' in PAGE
         assert '"@id": "{{ app_base_url }}/kvcore-alternative#breadcrumb"' in PAGE
-        assert PAGE.count("<summary>") == 6
-        assert PAGE.count('"@type": "Question"') == 6
+        assert PAGE.count("<summary>") == 7
+        assert PAGE.count('"@type": "Question"') == 7
         for question, answer in FAQ_ITEMS:
             assert PAGE.count(question) == 2
             assert f"<summary>{question}</summary>" in PAGE
