@@ -12,11 +12,15 @@ FUB = (ROOT / "templates" / "follow_up_boss_alternative.html").read_text()
 FREE_LIMITS = get_tier_defaults("free")
 
 PAGE_PATH = "/wise-agent-alternative"
-TITLE = "Wise Agent Alternative for Real Estate Agents | AgentFlow"
+# Monthly re-check: re-read wiseagent.com/pricing. If $49 changes, TITLE, META,
+# and the pricing section must change together. The FAQ, hero, and table also
+# carry this number.
+TITLE = "Wise Agent Alternative: Free CRM vs $49 a Month | AgentFlow"
 H1 = "Looking for a Wise Agent alternative?"
 META = (
-    "Comparing AgentFlow with Wise Agent? See pricing, features and where each CRM fits. "
-    "AgentFlow includes a free plan with up to 10,000 contacts and B.O.B., its built-in AI assistant."
+    "Wise Agent costs $49 a month after a 14-day trial. "
+    "AgentFlow has a free plan with up to 10,000 contacts and no card. "
+    "See what each one covers."
 )
 BANNED_SLOP = (
     "unlock",
@@ -83,10 +87,12 @@ TABLE_ROWS = (
 )
 SECTION_HEADINGS = (
     "AgentFlow vs. Wise Agent",
+    "Wise Agent pricing, as of December 2026",
     "The biggest difference is what you actually need",
     "Then there's B.O.B.",
     "When Wise Agent is probably the better fit",
     "When AgentFlow may be the better fit",
+    "Other CRMs agents weigh against Wise Agent",
     "Common questions",
 )
 HERO_LINES = (
@@ -97,7 +103,7 @@ HERO_LINES = (
 )
 DISCLAIMER = (
     "Wise Agent is a trademark of its owner. AgentFlow is not affiliated. "
-    "Facts from wiseagent.com/pricing as of 2026-08-18."
+    "Facts from wiseagent.com/pricing as of 2026-12-05."
 )
 BOB_SECTION_LINES = (
     "Then there's B.O.B.",
@@ -200,6 +206,8 @@ class TestWiseAgentAlternativeSeo:
         assert '"priceCurrency": "USD"' in html
         assert '"isAccessibleForFree": true' in html
         assert f'"url": "{base}{PAGE_PATH}"' in html
+        software = next(node for node in graph if node["@type"] == "SoftwareApplication")
+        assert software["description"] == META
 
         crumb = next(node for node in graph if node["@type"] == "BreadcrumbList")
         assert crumb["@id"] == f"{base}{PAGE_PATH}#breadcrumb"
@@ -413,8 +421,29 @@ class TestWiseAgentAlternativeCopy:
             assert phrase.lower() not in PAGE.lower()
 
     def test_no_extra_wise_agent_prices_in_table(self):
-        assert "$11" not in PAGE
-        assert "$80" not in PAGE
-        assert "$69" not in PAGE
+        match = re.search(r"<table\b[^>]*>.*?</table>", PAGE, flags=re.S)
+        assert match is not None
+        table = match.group(0)
+        assert "$11" not in table
+        assert "$20" not in table
+        assert "$80" not in table
+        assert "$69" not in table
+        assert "$59" not in table
+        assert "$49/month on CRM" in table
         assert "$499" in PAGE
         assert "$42" in PAGE
+
+    def test_pricing_section_matches_wiseagent_pricing_page(self):
+        visible = _visible_copy(PAGE)
+        assert "Wise Agent pricing, as of December 2026" in PAGE
+        assert "$49 a month" in visible
+        assert "$42 a month billed annually" in visible
+        assert "$499 a year" in visible
+        assert "$11 a month add-on" in visible
+        assert "$20 a month" in visible
+        assert "$69 a month" in visible
+        assert "Source: wiseagent.com/pricing, checked December 5, 2026." in visible
+
+    def test_sibling_links(self):
+        assert PAGE.count("url_for('main.follow_up_boss_alternative')") == 2
+        assert PAGE.count("url_for('main.kvcore_alternative')") == 2

@@ -5,10 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     {% include "components/ga4.html" %}
-    <title>Wise Agent Alternative for Real Estate Agents | AgentFlow</title>
+    <title>Wise Agent Alternative: Free CRM vs $49 a Month | AgentFlow</title>
     {{ public_seo(
-        title="Wise Agent Alternative for Real Estate Agents | AgentFlow",
-        description="Comparing AgentFlow with Wise Agent? See pricing, features and where each CRM fits. AgentFlow includes a free plan with up to 10,000 contacts and B.O.B., its built-in AI assistant.",
+        title="Wise Agent Alternative: Free CRM vs $49 a Month | AgentFlow",
+        description="Wise Agent costs $49 a month after a 14-day trial. AgentFlow has a free plan with up to 10,000 contacts and no card. See what each one covers.",
         canonical=app_base_url ~ "/wise-agent-alternative"
     ) }}
     <script type="application/ld+json">
@@ -34,7 +34,7 @@
             "price": "0",
             "priceCurrency": "USD"
           },
-          "description": "Comparing AgentFlow with Wise Agent? See pricing, features and where each CRM fits. AgentFlow includes a free plan with up to 10,000 contacts and B.O.B., its built-in AI assistant.",
+          "description": "Wise Agent costs $49 a month after a 14-day trial. AgentFlow has a free plan with up to 10,000 contacts and no card. See what each one covers.",
           "url": "{{ app_base_url }}/wise-agent-alternative",
           "image": "{{ app_base_url }}/static/images/og-share.png",
           "publisher": { "@id": "{{ app_base_url }}/#organization" }
@@ -408,6 +408,22 @@
 
             <div class="max-w-3xl mx-auto space-y-16">
                 <div>
+                    <h2 class="text-2xl sm:text-3xl font-semibold text-brand-900 mb-4">Wise Agent pricing, as of December 2026</h2>
+                    <p class="text-lg text-brand-600 leading-relaxed mb-4">
+                        Wise Agent lists its CRM plan at $49 a month, or $42 a month billed annually ($499 a year). It is month to month with no setup fees, and there is a 14-day free trial.
+                    </p>
+                    <p class="text-lg text-brand-600 leading-relaxed mb-4">
+                        That price covers up to 5 team members on one shared login. Extra logins are $20 a month, and WiseText SMS is an $11 a month add-on. The CRM plus WiseSocial plan is $69 a month, or $59 a month billed annually.
+                    </p>
+                    <p class="text-lg text-brand-600 leading-relaxed mb-4">
+                        AgentFlow's free plan is $0 with no card, one user, and no texting. If you text clients from your CRM, or share one account with a partner, Wise Agent covers that and AgentFlow does not.
+                    </p>
+                    <p class="text-sm text-brand-500 leading-relaxed">
+                        Source: wiseagent.com/pricing, checked December 5, 2026.
+                    </p>
+                </div>
+
+                <div>
                     <h2 class="text-2xl sm:text-3xl font-semibold text-brand-900 mb-4">The biggest difference is what you actually need</h2>
                     <p class="text-lg text-brand-600 leading-relaxed mb-4">
                         Wise Agent makes sense if you want a published-price CRM with team logins and add-ons like WiseText. That is useful if your business needs it.
@@ -487,6 +503,16 @@
                         <i class="fas fa-arrow-right"></i>
                     </a>
                 </div>
+
+                <div>
+                    <h2 class="text-2xl sm:text-3xl font-semibold text-brand-900 mb-4">Other CRMs agents weigh against Wise Agent</h2>
+                    <p class="text-lg text-brand-600 leading-relaxed">
+                        Follow Up Boss lists its Grow plan at $69 per user per month and offers a free trial. BoldTrail, which used to be kvCORE, does not publish a price. The side-by-side pages are <a href="{{ url_for('main.follow_up_boss_alternative') }}" class="text-brand-800 underline underline-offset-2 hover:text-accent-600">the Follow Up Boss comparison</a> and <a href="{{ url_for('main.kvcore_alternative') }}" class="text-brand-800 underline underline-offset-2 hover:text-accent-600">the kvCORE and BoldTrail comparison</a>.
+                    </p>
+                    <p class="mt-4 text-sm text-brand-500">
+                        Sources: followupboss.com/pricing and boldtrail.com/faq, checked December 5, 2026.
+                    </p>
+                </div>
             </div>
         </div>
     </section>
@@ -548,7 +574,7 @@
                 </div>
             </div>
             <p class="mt-8 max-w-3xl mx-auto text-center text-xs leading-relaxed text-brand-500">
-                Wise Agent is a trademark of its owner. AgentFlow is not affiliated. Facts from wiseagent.com/pricing as of 2026-08-18.
+                Wise Agent is a trademark of its owner. AgentFlow is not affiliated. Facts from wiseagent.com/pricing as of 2026-12-05.
             </p>
         </div>
     </footer>
