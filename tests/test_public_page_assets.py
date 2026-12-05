@@ -1,4 +1,5 @@
 """Public marketing pages must not load the Tailwind Play CDN or Font Awesome."""
+from pathlib import Path
 
 PUBLIC_PATHS = (
     "/",
@@ -35,9 +36,21 @@ class TestPublicMarketingAssets:
             assert FA_CDN not in html, path
             assert "font-awesome" not in html.lower(), path
             assert PUBLIC_CSS in head, path
+            sales_at = head.find("css/public-sales.css")
+            public_at = head.find(PUBLIC_CSS)
+            assert 0 <= sales_at < public_at, path
             assert APP_CSS not in html, path
             assert VENDOR_FA not in html, path
             assert "ga4-measurement-id" in head
+
+    def test_desktop_nav_hover_color_is_brand_900(self):
+        """hover:text-brand-900 is rgb(16, 42, 67). Cascade order is checked above."""
+        css = (Path(__file__).resolve().parents[1] / "static/css/public.css").read_text()
+        marker = ".hover\\:text-brand-900:hover"
+        at = css.find(marker)
+        assert at != -1
+        snippet = css[at : at + 140]
+        assert "16 42 67" in snippet
 
     def test_comparison_pages_wrap_body_in_main(self, client):
         for path in COMPARISON_PATHS:

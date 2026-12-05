@@ -200,6 +200,34 @@ class CRMTestSuite:
             self.log("", "fail")
             self.results.add_fail(test_name, str(e))
 
+    def test_public_nav_hover_color(self):
+        """Desktop Features hover is brand-900, not sales-secondary."""
+        test_name = "Public nav hover color"
+        self.log(test_name, "test")
+        try:
+            self.log("Hovering desktop Features on / ...", "step")
+            self.page.set_viewport_size({"width": 1440, "height": 900})
+            self.page.goto(f"{self.base_url}/")
+            self.page.wait_for_load_state("domcontentloaded")
+            self.page.add_style_tag(content="*,*::before,*::after{transition:none!important;animation:none!important}")
+            link = self.page.locator('nav[aria-label="Main navigation"] a[href="#features"]').first
+            link.wait_for(state="visible", timeout=8000)
+            link.hover()
+            color = link.evaluate("el => getComputedStyle(el).color")
+            if color != "rgb(16, 42, 67)":
+                raise AssertionError(
+                    f"desktop Features hover color is {color}, expected rgb(16, 42, 67)"
+                )
+            self.log("", "ok")
+            self.log("", "pass")
+            self.results.add_pass()
+        except Exception as e:
+            self.log(str(e), "error")
+            self.log("", "fail")
+            self.results.add_fail(test_name, str(e))
+        finally:
+            self.page.set_viewport_size({"width": 1280, "height": 800})
+
     def _assert_auth_family_page(self, spec, theme):
         self.page.evaluate(
             """(nextTheme) => {
@@ -1234,6 +1262,7 @@ class CRMTestSuite:
             
             # Authentication tests
             self.test_public_auth_family_contrast()
+            self.test_public_nav_hover_color()
             self.test_login()
             self.test_dashboard_access()
             
