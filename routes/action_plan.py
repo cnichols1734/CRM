@@ -209,7 +209,7 @@ Why this was chosen, what this produces, and how to approach it. Keep this to 2-
 - Avoid overwhelming them
 - ALWAYS include specific numbers and frequencies for every task
 
-When writing the agent's plan, use the Origen Realty voice:
+Write for the agent and their brokerage:
 - Confident, warm, and supportive
 - Practical and focused on simple, repeatable actions
 - Direct, clear, and no fluff
@@ -217,7 +217,6 @@ When writing the agent's plan, use the Origen Realty voice:
 - Emphasize consistency, clarity, and sustainability
 - Every section should feel like it was written by someone who understands real estate at a deep level and wants the agent to succeed
 
-Always write the final output in this Origen voice.
 
 REMEMBER: Never suggest live videos, surveys, referral programs, or seminars."""
 

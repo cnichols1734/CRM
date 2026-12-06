@@ -150,7 +150,7 @@ def _email(job,response):
         from sendgrid.helpers.mail import Mail,Email,To,CustomArg,TrackingSettings,ClickTracking
         if not Config.SENDGRID_API_KEY: raise RuntimeError('Email provider unavailable')
         organization=db.session.get(Organization,response.organization_id)
-        message=Mail(from_email=Email(Config.CLIENT_EMAIL_FROM_EMAIL,_from_name(agent,organization)),
+        message=Mail(from_email=Email(sender['from_email'],_from_name(agent,organization)),
             to_emails=[To(grant.email)],subject=comm.subject,html_content=comm.body,
             plain_text_content=comm.communication_metadata['text'])
         if agent.email: message.reply_to=Email(agent.email)

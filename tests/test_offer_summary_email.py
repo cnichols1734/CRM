@@ -1193,11 +1193,33 @@ def test_sender_is_the_linked_gmail_when_one_is_connected(app):
     assert sender['from_email'] == 'cassie@gmail.com'
 
 
-def test_sender_falls_back_to_the_brokerage_when_gmail_is_off(app):
+@pytest.mark.parametrize('origen, expected', [
+    (True, 'verified@origenrealty.com'), (False, 'info@origentechnolog.com'),
+])
+def test_sendgrid_preview_and_envelope_use_the_same_tenant_sender(app, monkeypatch, origen, expected):
+    from types import SimpleNamespace
+    from config import Config
+    from sendgrid import SendGridAPIClient
+
+    organization = FakeOrg() if origen else SimpleNamespace(name='Cedar Realty', slug='cedar-realty')
+    agent = FakeAgent()
+    agent.organization = organization
+    agent.email = 'agent@example.com'
+    monkeypatch.setattr(Config, 'ORIGEN_CLIENT_EMAIL_FROM_EMAIL', 'verified@origenrealty.com')
+    monkeypatch.setattr(Config, 'SENDGRID_API_KEY', 'fake')
+    monkeypatch.setattr(ose, 'skip_outbound_send', lambda _to: False)
+    delivered = []
+    def capture(_client, message):
+        delivered.append(message.get())
+        return SimpleNamespace(status_code=202, headers={})
+    monkeypatch.setattr(SendGridAPIClient, 'send', capture)
     with app.app_context():
-        sender = ose.resolve_sender(FakeAgent())
-    assert sender['via'] == 'sendgrid'
-    assert sender['from_email'] == 'info@origenrealty.com'
+        preview = ose.resolve_sender(agent)
+        receipt = ose.send_draft(build(full_offer()), to_emails=['seller@example.com'],
+                                 agent=agent, organization=organization)
+    assert preview['from_email'] == receipt['from_email'] == expected
+    assert delivered[0]['from'] == {'name': f'Cassie Nichols | {organization.name}', 'email': expected}
+    assert delivered[0]['reply_to']['email'] == agent.email
 
 
 def test_send_uses_gmail_when_the_agent_has_it_linked(app, monkeypatch):

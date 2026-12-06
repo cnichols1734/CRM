@@ -153,21 +153,21 @@ MERGE_FIELDS: tuple[MergeField, ...] = (
         key='agent.brokerage',
         label='Brokerage name',
         description='Your brokerage, from organization settings.',
-        example='Origen Realty',
-        resolver=lambda c, u, o: _s(getattr(o, 'broker_name', None)),
+        example='Example Realty',
+        resolver=lambda c, u, o: _s(getattr(o, 'broker_name', None)) or _s(getattr(o, 'name', None)),
     ),
     MergeField(
         key='agent.license',
         label='Brokerage license number',
         description='Your brokerage license number, from organization settings.',
-        example='9003104',
+        example='Example license',
         resolver=lambda c, u, o: _s(getattr(o, 'broker_license_number', None)),
     ),
     MergeField(
         key='org.name',
         label='Organization name',
         description='Your organization name in AgentFlow.',
-        example='Origen Realty',
+        example='Example Realty',
         resolver=lambda c, u, o: _s(getattr(o, 'name', None)),
     ),
 )
@@ -230,6 +230,8 @@ def studio_sample_values(user=None, organization=None) -> dict[str, str]:
     """Preview defaults: fictional contact, real agent and brokerage when known."""
     values = sample_values()
     live = resolve_values(None, user, organization)
+    if organization is not None:
+        values['agent.license'] = live['agent.license'] or ''
     for key, value in live.items():
         if key.startswith('contact.') or not value:
             continue
@@ -342,7 +344,7 @@ def fill_preview_chips(html: str, values: dict[str, str]) -> str:
     def repl(match: re.Match) -> str:
         key = match.group(2)
         value = (values.get(key) or '').strip()
-        if not value:
+        if key not in values:
             field = MERGE_FIELDS_BY_KEY.get(key)
             value = field.example if field else chip_label(key)
         open_tag = match.group(1)

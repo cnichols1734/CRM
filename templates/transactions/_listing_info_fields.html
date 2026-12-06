@@ -36,7 +36,7 @@
 </label>
 {% if listing_info and listing_info.commission_type == '5b' %}
 <label class="block">
-    <span class="crm-field-label">Broker's Fee (Origen Realty)</span>
+    <span class="crm-field-label">Broker's Fee</span>
     <input name="broker_fee" class="crm-input mt-1" value="{{ listing_override_values.get('broker_fee', listing_info.broker_fee if listing_info else '') }}">
 </label>
 {% else %}
@@ -93,7 +93,7 @@
 </div>
 {% if listing_info.commission_type == '5b' %}
 <div class="info-row">
-    <span class="info-label">Broker's Fee (Origen Realty){{ _src('broker_fee') }}</span>
+    <span class="info-label">Broker's Fee{{ _src('broker_fee') }}</span>
     <span class="info-value">{{ listing_info.broker_fee or '—' }}</span>
 </div>
 <div class="info-row">
