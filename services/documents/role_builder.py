@@ -240,3 +240,55 @@ class RoleBuilder:
         logger.debug(f"Built {len(submitters)} submitter(s) for sending {definition.slug}")
         return submitters
 
+
+    @staticmethod
+    def build_for_packet(merged_template, fields_by_role, role_completion, participants, user, *, for_send):
+        """Build submitters for the role names and field owners DocuSeal retained after a merge."""
+        provider_roles = {item['name'] for item in merged_template.get('submitters', [])}
+        field_names_by_uuid = {}
+        for field in merged_template.get('fields', []):
+            field_names_by_uuid.setdefault(field.get('submitter_uuid'), set()).add(field.get('name'))
+
+        merged_fields, merged_completion = {}, {}
+        for source_role, auto_complete in role_completion.items():
+            role = source_role
+            if role not in provider_roles and role in ('Agent', 'Broker'):
+                role = 'Agent' if source_role == 'Broker' else 'Broker'
+            if role in provider_roles:
+                merged_fields.setdefault(role, []).extend(fields_by_role.get(source_role, []))
+                # A manual signature in any source form still needs that person to sign.
+                merged_completion[role] = merged_completion.get(role, True) and auto_complete
+
+        seller = next((p for p in participants if p.role == 'seller' and p.is_primary), None)
+        secondary = next((p for p in participants if p.role == 'co_seller'), None)
+        if secondary is None:
+            secondary = next((p for p in participants if p.role == 'seller' and p != seller), None)
+        listing_agent = next((p for p in participants if p.role == 'listing_agent'), None)
+        by_role = {p.role.replace('_', ' ').title(): p for p in participants}
+        by_role.update({'Seller': seller, 'Seller 2': secondary, 'Agent': listing_agent,
+                        'Broker': listing_agent, "Broker's Agent": listing_agent, 'System': None})
+
+        submitters = []
+        for provider in merged_template.get('submitters', []):
+            role = provider['name']
+            if role not in merged_completion:
+                continue
+            participant = by_role.get(role)
+            if participant and participant.display_email:
+                email, name = participant.display_email, participant.display_name
+            elif role == 'Seller 2':
+                continue
+            elif role == 'System' or (role in ('Agent', 'Broker', "Broker's Agent") and not participant):
+                email, name = user.email, f"{user.first_name} {user.last_name}".strip()
+            elif not for_send:
+                email, name = 'packet-preview@preview.local', role
+            else:
+                raise ValueError(f'Add an email address for {role} before sending this packet.')
+
+            fields = merged_fields[role]
+            allowed_names = field_names_by_uuid.get(provider.get('uuid'))
+            if allowed_names:
+                fields = [field for field in fields if field['name'] in allowed_names]
+            submitters.append(Submitter(role=role, email=email, name=name, fields=fields,
+                                        completed=for_send and merged_completion[role]))
+        return submitters, by_role

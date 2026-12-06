@@ -2567,7 +2567,7 @@
                     <i class="fas fa-link w-5 mr-3 text-gray-400"></i>
                     Manage Resources
                 </a>
-                {% if org_has_feature('DOCUMENT_GENERATION') %}
+                {% if current_user.is_super_admin and current_user.organization.is_platform_admin and org_has_feature('DOCUMENT_GENERATION') %}
                 <a href="{{ url_for('admin.document_mapper_v2_list') }}"
                     class="flex items-center px-6 py-3 text-base text-gray-700 hover:bg-gray-50">
                     <i class="fas fa-file-signature w-5 mr-3 text-gray-400"></i>
@@ -3003,7 +3003,7 @@
                         <a href="{{ url_for('admin.manage_resources') }}" class="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                             <i class="fas fa-link w-5 mr-3 text-gray-400"></i>Manage Resources
                         </a>
-                        {% if org_has_feature('DOCUMENT_GENERATION') %}
+                        {% if current_user.is_super_admin and current_user.organization.is_platform_admin and org_has_feature('DOCUMENT_GENERATION') %}
                         <a href="{{ url_for('admin.document_mapper_v2_list') }}" class="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
                             <i class="fas fa-file-signature w-5 mr-3 text-gray-400"></i>Document Mapping
                         </a>

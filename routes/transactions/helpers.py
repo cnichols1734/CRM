@@ -6,13 +6,38 @@ Shared helper functions for transaction routes.
 import logging
 import requests
 from datetime import datetime
-from models import TransactionDocument
+from models import Organization, TransactionDocument, db
+from services.documents.field_resolver import brokerage_defaults, listing_form_values
 from services.supabase_storage import (
     upload_transaction_document,
     generate_transaction_storage_path
 )
 
 logger = logging.getLogger(__name__)
+
+
+def initialize_template_draft(doc, transaction, agent):
+    """Snapshot missing fields for a new or explicitly confirmed stock draft."""
+    from services.documents import DocumentLoader, FieldResolver
+
+    definition = DocumentLoader.get(doc.template_slug)
+    if not definition:
+        return
+    existing = doc.field_data or {}
+    if doc.template_slug == 'listing-agreement':
+        existing = listing_form_values(existing)
+    organization = agent.organization if agent.organization.id == transaction.organization_id else None
+    context = {'transaction': transaction, 'user': agent, 'organization': organization, 'form': existing}
+    if definition.is_pdf_preview:
+        resolved = FieldResolver.resolve(definition, context)
+        initial = {field.field_key: field.value for field in resolved if field.value is not None}
+        doc.status = 'filled'
+    else:
+        defaults = brokerage_defaults(organization)
+        sources = {field.source for field in definition.fields}
+        initial = {key: value for key, value in defaults.items() if f'brokerage.{key}' in sources}
+    if initial:
+        doc.field_data = {**initial, **existing}
 
 
 def build_prefill_data(transaction, participants):
@@ -26,9 +51,7 @@ def build_prefill_data(transaction, participants):
         'property_county': transaction.county or '',
         'property_full_address': f"{transaction.street_address or ''}, {transaction.city or ''}, {transaction.state or 'TX'} {transaction.zip_code or ''}".strip(', '),
         
-        # Broker info (Origen Realty defaults)
-        'broker_name': 'Origen Realty',
-        'broker_license': '',  # Can be set in config or org settings later
+        **brokerage_defaults(db.session.get(Organization, transaction.organization_id)),
     }
     
     # Helper to get phone from participant (check contact first, then direct phone field)

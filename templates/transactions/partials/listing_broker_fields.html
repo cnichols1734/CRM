@@ -1,0 +1,17 @@
+<fieldset>
+    <legend class="text-base font-semibold text-slate-700 mb-4">Listing brokerage</legend>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {% for key, label in [
+            ('broker_name', 'Brokerage legal name'), ('broker_license', 'Brokerage license number'),
+            ('broker_address', 'Brokerage address'), ('broker_city_state_zip', 'City, state and ZIP'),
+            ('broker_phone', 'Brokerage phone'), ('broker_email_fax', 'Brokerage email or fax'),
+            ('broker_email_fax_2', 'Additional brokerage email or fax')
+        ] %}
+        <label>
+            <span class="form-label">{{ label }}</span>
+            <input type="text" name="{{ broker_prefix }}{{ key }}" class="premium-input"
+                   value="{{ prefill_data.get(key, '') or '' }}">
+        </label>
+        {% endfor %}
+    </div>
+</fieldset>

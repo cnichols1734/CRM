@@ -257,17 +257,17 @@
                         <i class="fas fa-edit"></i>
                         <span class="hidden sm:inline">Edit Forms</span>
                     </a>
-                    <button onclick="printAllDocuments()" 
+                    <button onclick="printAllDocuments()" aria-label="Print {{ documents|length }} ready PDF{{ 's' if documents|length != 1 else '' }}"
                             class="px-3 py-2 text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-2">
                         <i class="fas fa-print"></i>
-                        <span class="hidden sm:inline">Print All</span>
+                        <span class="hidden sm:inline">Print ready PDFs</span>
                     </button>
                     <button onclick="confirmAndSendAll()" 
                             class="px-4 py-2 text-sm font-medium text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition-all flex items-center gap-2"
-                            {% if not signers %}disabled{% endif %}>
+                            {% if not signers or needs_upload %}disabled{% endif %}>
                         <i class="fas fa-paper-plane"></i>
-                        <span class="hidden sm:inline">Send All</span>
-                        <span class="px-1.5 py-0.5 text-xs bg-white/20 rounded">{{ documents|length }}</span>
+                        <span class="hidden sm:inline">Send packet</span>
+                        {% if not needs_upload %}<span class="px-1.5 py-0.5 text-xs bg-white/20 rounded">{{ documents|length }}</span>{% endif %}
                     </button>
                 </div>
             </div>
@@ -280,8 +280,12 @@
             <div class="flex items-center gap-3 text-blue-800">
                 <i class="fas fa-eye text-blue-500"></i>
                 <p class="text-sm">
-                    <strong>Preview Mode:</strong>
-                    Review each document below. Print for physical signatures, or click "Send All for Signature" for e-signing.
+                    {% if needs_upload %}
+                    {{ documents|length }} PDF{{ 's are' if documents|length != 1 else ' is' }} ready to preview and print.
+                    Before sending, <a class="font-semibold underline" href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='brokerage-pdf-' ~ needs_upload[0].id) }}">upload {{ 'the brokerage PDF' if needs_upload|length == 1 else 'the ' ~ needs_upload|length ~ ' brokerage PDFs' }}</a>.
+                    {% else %}
+                    Review the {{ documents|length }} ready document{{ 's' if documents|length != 1 else '' }} below before printing or sending.
+                    {% endif %}
                 </p>
             </div>
         </div>
@@ -567,6 +571,7 @@
         {% set static_count = preview_docs|selectattr('is_static')|list|length %}
         {% set external_count = preview_docs|selectattr('is_external')|list|length %}
         {% set template_count = documents|length - static_count - external_count %}
+        {% if not needs_upload %}
         <div class="bg-gradient-to-r from-emerald-500 to-emerald-600 rounded-2xl shadow-lg p-6 text-white">
             <div class="flex items-start gap-4">
                 <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center">
@@ -599,6 +604,7 @@
             </div>
         </div>
 
+        {% endif %}
     </div>
 
     <!-- Add padding for any mobile elements -->
@@ -611,14 +617,14 @@
                class="px-3 py-3 text-center text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
                 <i class="fas fa-edit"></i>
             </a>
-            <button onclick="printAllDocuments()" 
+            <button onclick="printAllDocuments()" aria-label="Print {{ documents|length }} ready PDF{{ 's' if documents|length != 1 else '' }}"
                     class="px-3 py-3 text-center text-sm font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors">
                 <i class="fas fa-print"></i>
             </button>
             <button onclick="confirmAndSendAll()" 
                     class="flex-1 px-4 py-3 text-center text-sm font-medium text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition-all"
-                    {% if not signers %}disabled{% endif %}>
-                <i class="fas fa-paper-plane mr-2"></i>Send All ({{ documents|length }})
+                    {% if not signers or needs_upload %}disabled{% endif %}>
+                <i class="fas fa-paper-plane mr-2"></i>Send packet{% if not needs_upload %} ({{ documents|length }}){% endif %}
             </button>
         </div>
     </div>
@@ -698,7 +704,7 @@
                             id="confirmSendBtn"
                             onclick="showSendingOverlay()"
                             class="w-full px-4 py-3 text-sm font-medium text-white bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 rounded-lg shadow-sm transition-all flex items-center justify-center gap-2"
-                            {% if not signers %}disabled{% endif %}>
+                            {% if not signers or needs_upload %}disabled{% endif %}>
                         <i class="fas fa-paper-plane"></i>
                         Send Now
                     </button>
@@ -783,6 +789,7 @@
 
     // Modal functions
     function confirmAndSendAll() {
+        {% if needs_upload %}return;{% endif %}
         const signerCount = {{ signers|length }};
         if (signerCount === 0) {
             showToast('Please add signers with email addresses before sending.', 'error');

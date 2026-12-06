@@ -55,14 +55,27 @@ class TestResourceManagement:
 class TestDocumentMapping:
     """Document mapping admin routes."""
 
-    def test_mapping_list_loads(self, owner_a_client, seed):
-        resp = owner_a_client.get('/admin/document-mapping')
-        assert resp.status_code in (200, 302)
+    def test_global_mapping_tools_require_platform_admin(self, app, db, seed, owner_a_client, agent_a_client):
+        from models import Organization, User
 
-    def test_mapping_list_agent_denied(self, agent_a_client, seed):
-        resp = agent_a_client.get('/admin/document-mapping')
-        assert resp.status_code in (302, 403), f"Agent should be denied, got {resp.status_code}"
+        for client in (owner_a_client, agent_a_client):
+            for path in ('/admin/document-mapping', '/admin/document-mapper-v2',
+                         '/transactions/admin/docuseal/template/2508644', '/transactions/admin/docuseal/status'):
+                assert client.get(path).status_code == 403
+            for path in ('/api/mapper/save', '/admin/document-mapping/fetch-template'):
+                assert client.post(path, json={}).status_code == 403
 
-    def test_mapper_v2_list(self, owner_a_client, seed):
-        resp = owner_a_client.get('/admin/document-mapper-v2')
-        assert resp.status_code in (200, 302)
+        with app.app_context():
+            org = db.session.get(Organization, seed['org_a'])
+            owner = db.session.get(User, seed['owner_a'])
+            prior = org.is_platform_admin, owner.is_super_admin
+            org.is_platform_admin, owner.is_super_admin = True, True
+            db.session.commit()
+        try:
+            for path in ('/admin/document-mapping', '/admin/document-mapper-v2'):
+                assert owner_a_client.get(path).status_code == 200
+        finally:
+            with app.app_context():
+                db.session.get(Organization, seed['org_a']).is_platform_admin = prior[0]
+                db.session.get(User, seed['owner_a']).is_super_admin = prior[1]
+                db.session.commit()

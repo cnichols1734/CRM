@@ -187,7 +187,7 @@
             <div class="bg-gradient-to-r from-indigo-500 to-indigo-600 px-6 py-4">
                 <div class="flex items-center gap-4">
                     <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center">
-                        <i class="fas {{ config.icon if config else 'fa-file-alt' }} text-2xl text-white"></i>
+                        <i class="fas {{ document_config.icon if document_config else 'fa-file-alt' }} text-2xl text-white"></i>
                     </div>
                     <div>
                         <h2 class="font-semibold text-white text-lg">{{ document.template_name }}</h2>
@@ -203,26 +203,26 @@
                     <!-- Agent Info -->
                     <div class="bg-white rounded-lg border border-slate-200 p-4">
                         <h4 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Sales Agent</h4>
-                        {% if document.field_data %}
+                        {% if display_fields %}
                         <div class="space-y-1.5 text-sm">
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-user text-indigo-400 w-4"></i>
-                                <span class="text-slate-700">{{ document.field_data.get('agent_name', 'Not set')
+                                <span class="text-slate-700">{{ display_fields.get('agent_name', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-id-card text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('agent_license', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('agent_license', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-envelope text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('agent_email', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('agent_email', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-phone text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('agent_phone', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('agent_phone', 'Not set')
                                     }}</span>
                             </div>
                         </div>
@@ -234,26 +234,26 @@
                     <!-- Supervisor Info -->
                     <div class="bg-white rounded-lg border border-slate-200 p-4">
                         <h4 class="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Supervisor</h4>
-                        {% if document.field_data %}
+                        {% if display_fields %}
                         <div class="space-y-1.5 text-sm">
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-user-tie text-indigo-400 w-4"></i>
-                                <span class="text-slate-700">{{ document.field_data.get('supervisor_name', 'Not set')
+                                <span class="text-slate-700">{{ display_fields.get('supervisor_name', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-id-card text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('supervisor_license', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('supervisor_license', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-envelope text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('supervisor_email', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('supervisor_email', 'Not set')
                                     }}</span>
                             </div>
                             <div class="flex items-center gap-2">
                                 <i class="fas fa-phone text-indigo-400 w-4"></i>
-                                <span class="text-slate-600">{{ document.field_data.get('supervisor_phone', 'Not set')
+                                <span class="text-slate-600">{{ display_fields.get('supervisor_phone', 'Not set')
                                     }}</span>
                             </div>
                         </div>
@@ -263,13 +263,13 @@
                     </div>
                 </div>
 
-                {% if not document.field_data or not document.field_data.get('supervisor_name') %}
+                {% if not display_fields or not display_fields.get('supervisor_name') %}
                 <div class="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg">
                     <div class="flex items-start gap-2 text-amber-800">
                         <i class="fas fa-exclamation-triangle mt-0.5"></i>
                         <div class="text-sm">
                             <strong>Missing Profile Information:</strong>
-                            Please update your <a href="{{ url_for('auth.update_profile') }}"
+                            Please update your <a href="{{ url_for('auth.view_user_profile') }}"
                                 class="underline hover:text-amber-900">agent profile</a>
                             with your license number and supervisor details for this document to be properly filled.
                         </div>
@@ -278,6 +278,32 @@
                 {% endif %}
             </div>
         </div>
+
+        {% if can_edit %}
+        <form id="brokerage-disclosure-draft" method="post" action="{{ url_for('transactions.save_document_form', id=transaction.id, doc_id=document.id) }}"
+              class="bg-white rounded-2xl border border-slate-200 p-6 mb-6">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+            <fieldset>
+                <legend class="text-base font-semibold text-slate-800 mb-4">Brokerage and designated broker</legend>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {% for key, label, input_type in [
+                        ('broker_name', 'Brokerage legal name', 'text'), ('broker_license', 'Brokerage license number', 'text'),
+                        ('broker_email', 'Brokerage email', 'email'), ('broker_phone', 'Brokerage phone', 'tel'),
+                        ('designated_broker_name', 'Designated broker name', 'text'),
+                        ('designated_broker_license', 'Designated broker license number', 'text'),
+                        ('designated_broker_email', 'Designated broker email', 'email'),
+                        ('designated_broker_phone', 'Designated broker phone', 'tel')
+                    ] %}
+                    <label class="text-sm font-medium text-slate-700">
+                        {{ label }}
+                        <input name="field_{{ key }}" type="{{ input_type }}" value="{{ display_fields.get(key, '') or '' }}"
+                               class="block w-full mt-1 rounded-lg border border-slate-300 px-3 py-2">
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+        </form>
+        {% endif %}
 
         <!-- DocuSeal Preview Embed -->
         <div class="bg-white rounded-2xl shadow-lg border border-slate-200 overflow-hidden animate-fade-in-up"
@@ -291,7 +317,7 @@
                         </div>
                         <div>
                             <h2 class="font-semibold text-slate-800">Document Preview</h2>
-                            <p class="text-xs text-slate-500">Scroll to review all pages</p>
+                            {% if not preview_info.upload_required %}<p class="text-xs text-slate-500">Scroll to review all pages</p>{% endif %}
                         </div>
                     </div>
                     <div class="flex items-center gap-2 text-sm text-slate-500">
@@ -303,7 +329,14 @@
 
             <!-- DocuSeal Embed -->
             <div class="preview-embed-container">
-                {% if preview_info.mock_mode %}
+                {% if preview_info.upload_required %}
+                <div class="flex flex-col items-center text-center gap-3 px-6 py-12">
+                    <h3 class="text-lg font-semibold text-slate-800">Brokerage PDF needed</h3>
+                    <p class="max-w-md text-sm text-slate-600">{{ preview_info.error }}</p>
+                    <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='brokerage-pdf-' ~ document.id) }}"
+                       class="text-sm font-semibold text-indigo-700 underline">Open transaction documents</a>
+                </div>
+                {% elif preview_info.mock_mode %}
                 <!-- Mock mode placeholder -->
                 <div
                     class="flex flex-col items-center justify-center h-full min-h-[500px] bg-gradient-to-br from-slate-50 to-indigo-50 p-8">
@@ -379,18 +412,20 @@
         class="px-5 py-2.5 text-sm font-medium text-slate-600 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors">
         Cancel
     </a>
+    {% if can_edit %}
     <div class="w-px h-8 bg-slate-200"></div>
-    <a href="{{ url_for('transactions.view_transaction', id=transaction.id) }}"
-        class="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-2 transition-colors">
-        <i class="fas fa-save text-slate-500"></i>
-        Save Draft
-    </a>
-    <a href="{{ url_for('transactions.document_preview', id=transaction.id, doc_id=document.id) }}" id="continueBtn"
-        onclick="showLoadingOverlay('Generating Preview...', 'This may take a few moments')"
-        class="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 rounded-lg flex items-center gap-2 shadow-sm transition-all">
-        <i class="fas fa-check-circle"></i>
-        Save & Continue
-    </a>
+    <button type="submit" form="brokerage-disclosure-draft"
+            class="px-5 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg">
+        Save draft
+    </button>
+    {% if not preview_info.upload_required %}
+    <button type="submit" form="brokerage-disclosure-draft" name="submit_action" value="continue"
+            onclick="if (this.form.reportValidity()) showLoadingOverlay()"
+            class="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">
+        Save and preview
+    </button>
+    {% endif %}
+    {% endif %}
 </div>
 
 <!-- Loading Overlay -->

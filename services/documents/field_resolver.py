@@ -24,6 +24,24 @@ from .exceptions import ResolutionError
 logger = logging.getLogger(__name__)
 
 
+def brokerage_defaults(organization):
+    """Legal identity explicitly configured for this brokerage."""
+    return {
+        'broker_name': getattr(organization, 'broker_name', None) or '',
+        'broker_license': getattr(organization, 'broker_license_number', None) or '',
+        'broker_address': getattr(organization, 'broker_address', None) or '',
+    }
+
+
+def listing_form_values(stored):
+    """Read older listing drafts that saved only the printed PDF field names."""
+    values = dict(stored or {})
+    for field, legacy in [('broker_name', 'broker_printed_name'), ('broker_license', 'broker_license_number')]:
+        if legacy in values:
+            values.setdefault(field, values[legacy])
+    return values
+
+
 class FieldResolver:
     """
     Resolves field definitions to actual values using a data context.
@@ -53,11 +71,22 @@ class FieldResolver:
         Returns:
             List of ResolvedField objects with values populated
         """
+        form = context.get('form') or {}
+        org = context.get('organization')
+        tx_org_id = getattr(context.get('transaction'), 'organization_id', None)
+        if tx_org_id is not None and getattr(org, 'id', None) != tx_org_id:
+            org = None
+        brokerage_fields = listing_form_values(form) if definition.slug == 'listing-agreement' else form
+        context = {**context, 'brokerage': {**brokerage_defaults(org), **brokerage_fields}}
         resolved = []
         
         for field_def in definition.fields:
             try:
                 resolved_field = cls.resolve_field(field_def, context)
+                if (definition.is_pdf_preview and field_def.field_key in form
+                        and (field_def.source or '').startswith('user.')):
+                    # A saved disclosure identifies the agent who prepared it.
+                    resolved_field.value = form[field_def.field_key]
                 resolved.append(resolved_field)
             except ResolutionError as e:
                 logger.warning(f"Failed to resolve field {field_def.field_key}: {e}")
@@ -117,7 +146,18 @@ class FieldResolver:
                 is_manual=True
             )
 
-        # Static values use "static:" prefix (e.g., "static:Origen Realty")
+        # An explicit blank clears a provider template default as well.
+        if field_def.source.startswith('brokerage.'):
+            form = context.get('form') or {}
+            value = form.get(field_def.field_key, cls.resolve_path(field_def.source, context))
+            return ResolvedField(
+                field_key=field_def.field_key,
+                docuseal_field=field_def.docuseal_field,
+                role_key=field_def.role_key,
+                value='' if value is None else str(value),
+            )
+
+        # Fixed marks such as checkboxes use the "static:" prefix.
         if field_def.source.startswith('static:'):
             static_value = field_def.source[7:]  # Remove "static:" prefix
             return ResolvedField(

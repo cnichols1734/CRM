@@ -443,6 +443,17 @@ class DocuSealClient:
                 response_body=error_body
             )
     
+    @staticmethod
+    def first_pdf_document(documents):
+        """Read the first PDF from a single form or a merged PDF response."""
+        if isinstance(documents, dict):
+            if 'url' in documents:
+                return documents
+            documents = documents.get('documents', list(documents.values()))
+        if isinstance(documents, list) and documents and isinstance(documents[0], dict):
+            return documents[0]
+        return {}
+
     @classmethod
     def merge_templates(
         cls,

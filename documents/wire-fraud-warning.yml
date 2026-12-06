@@ -68,4 +68,4 @@ fields:
   - field_key: broker_printed_name
     docuseal_field: "Broker's Printed Name"
     role_key: agent
-    source: organization.broker_name
+    source: brokerage.broker_name

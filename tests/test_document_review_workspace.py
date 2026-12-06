@@ -150,29 +150,24 @@ def test_pdf_proxy_streams_inline_pdf(app, seed, owner_a_client, monkeypatch):
     )
 
     with app.app_context():
-        doc = db.session.get(TransactionDocument, seed['doc_a'])
-        original_source = doc.source_file_path
-        original_filename = doc.signed_original_filename
-        doc.source_file_path = 'org/docs/contract.pdf'
-        doc.signed_original_filename = 'Offer.pdf'
-        db.session.commit()
-
-    try:
-        response = owner_a_client.get(
-            f'/transactions/{seed["tx_a"]}/documents/{seed["doc_a"]}/pdf',
+        doc = TransactionDocument(
+            organization_id=seed['org_a'], transaction_id=seed['tx_a'],
+            template_slug='external', template_name='Offer', document_source='external', status='filled',
+            source_file_path='org/docs/contract.pdf', signed_original_filename='Offer.pdf',
         )
+        db.session.add(doc)
+        db.session.commit()
+        doc_id = doc.id
+    try:
+        response = owner_a_client.get(f'/transactions/{seed["tx_a"]}/documents/{doc_id}/pdf')
         assert response.status_code == 200
         assert response.mimetype == 'application/pdf'
         assert response.data == pdf_bytes
-        disposition = response.headers.get('Content-Disposition', '')
-        assert 'inline' in disposition
-        assert 'Offer.pdf' in disposition
-        assert response.headers.get('Cache-Control') == 'private, max-age=300'
+        assert response.headers['Content-Disposition'] == 'inline; filename="Offer.pdf"'
+        assert response.headers['Cache-Control'] == 'private, no-cache'
     finally:
         with app.app_context():
-            doc = db.session.get(TransactionDocument, seed['doc_a'])
-            doc.source_file_path = original_source
-            doc.signed_original_filename = original_filename
+            db.session.delete(db.session.get(TransactionDocument, doc_id))
             db.session.commit()
 
 

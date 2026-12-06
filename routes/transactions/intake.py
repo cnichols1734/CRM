@@ -426,7 +426,7 @@ def generate_document_package(id):
                 )
                 return redirect(url_for('transactions.view_transaction', id=id))
 
-            from services.documents import DocumentLoader, FieldResolver
+            from services.documents import DocumentLoader
 
             for slug in diff['to_add']:
                 doc_info = diff['required_docs_by_slug'][slug]
@@ -455,19 +455,9 @@ def generate_document_package(id):
                     document_source=document_source
                 )
 
-                if is_preview and definition and not is_placeholder:
-                    context = {
-                        'user': current_user,
-                        'transaction': transaction,
-                        'form': {},
-                        'organization': current_user.organization
-                    }
-                    resolved_fields = FieldResolver.resolve(definition, context)
-                    field_data = {}
-                    for field in resolved_fields:
-                        if field.value:
-                            field_data[field.field_key] = field.value
-                    tx_doc.field_data = field_data
+                if not is_placeholder:
+                    from .helpers import initialize_template_draft
+                    initialize_template_draft(tx_doc, transaction, current_user)
 
                 db.session.add(tx_doc)
                 db.session.flush()

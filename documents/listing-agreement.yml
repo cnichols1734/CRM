@@ -63,32 +63,32 @@ fields:
   - field_key: broker_name
     docuseal_field: "Broker name"
     role_key: system
-    source: static:Origen Realty
+    source: brokerage.broker_name
 
   - field_key: broker_address
     docuseal_field: "Broker address"
     role_key: system
-    source: organization.broker_address
+    source: brokerage.broker_address
 
   - field_key: broker_city_state_zip
     docuseal_field: "Broker city/state/zip"
     role_key: system
-    source: organization.broker_address
+    source: brokerage.broker_city_state_zip
 
   - field_key: broker_phone
     docuseal_field: "Broker phone"
     role_key: system
-    source: static:(832) 419-0296
+    source: brokerage.broker_phone
 
   - field_key: broker_email_fax
     docuseal_field: "Broker email/fax"
     role_key: system
-    source: static:cassie@origenrealty.com
+    source: brokerage.broker_email_fax
 
   - field_key: broker_email_fax_2
     docuseal_field: "Broker email/fax 2"
     role_key: system
-    source: user.email
+    source: brokerage.broker_email_fax_2
 
   # --- Property Info (pg1) ---
   - field_key: property_lot
@@ -563,12 +563,12 @@ fields:
   - field_key: broker_printed_name
     docuseal_field: "Broker printed name"
     role_key: system
-    source: static:Origen Realty
+    source: brokerage.broker_name
 
   - field_key: broker_license_number
     docuseal_field: "Broker license number"
     role_key: system
-    source: static:9003104
+    source: brokerage.broker_license
 
   - field_key: seller_1_printed_name
     docuseal_field: "Seller 1 printed name"

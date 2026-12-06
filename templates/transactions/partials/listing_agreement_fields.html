@@ -19,6 +19,9 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
     </div>
     
     <div class="space-y-6">
+        {% with broker_prefix = field_prefix %}
+        {% include 'transactions/partials/listing_broker_fields.html' %}
+        {% endwith %}
         <!-- Seller Information -->
         <div>
             <h3 class="text-base font-semibold text-slate-700 mb-4 flex items-center gap-2">
@@ -330,7 +333,7 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
                 </h4>
                 
                 <div>
-                    <label class="form-label form-label-required">Broker's fee paid to Origen Realty</label>
+                    <label class="form-label form-label-required">Listing broker's fee</label>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
                         <div class="input-group">
                             <input type="number" name="{{ field_prefix }}listing_only_percent" 
@@ -497,6 +500,7 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
                         <input type="checkbox" name="{{ field_prefix }}mls_no_acknowledge" value="yes" 
                                class="w-5 h-5 accent-amber-600"
                                {{ 'checked' if prefill_data.get('mls_no_acknowledge') == 'yes' else '' }}>
+                        <input type="hidden" name="{{ field_prefix }}mls_no_acknowledge" value="">
                         <span class="text-amber-900 font-medium">Seller acknowledges and accepts this</span>
                     </label>
                 </div>
@@ -572,7 +576,7 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
     </div>
     
     <div>
-        <label class="form-label form-label-required">May Origen Realty act as an intermediary if representing both buyer and seller?</label>
+        <label class="form-label form-label-required">May the listing broker act as an intermediary if representing both buyer and seller?</label>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
             <label class="option-card" onclick="selectOption(this, 'authorize_intermediary', 'yes')">
                 <input type="radio" name="{{ field_prefix }}authorize_intermediary" value="yes" 
@@ -586,12 +590,12 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
                 <input type="radio" name="{{ field_prefix }}authorize_intermediary" value="no" 
                        {{ 'checked' if prefill_data.get('authorize_intermediary') == 'no' else '' }}>
                 <div>
-                    <span class="option-label">No — Do not show to Origen buyers</span>
+                    <span class="option-label">No — Do not show to the broker’s buyers</span>
                     <p class="option-description">Property not shown to broker's buyer clients</p>
                 </div>
             </label>
         </div>
-        <p class="help-text">If "No" is selected, Origen agents cannot show this property to their buyer clients.</p>
+        <p class="help-text">If "No" is selected, The listing broker’s agents cannot show this property to their buyer clients.</p>
     </div>
 </div>
 
@@ -672,6 +676,7 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
             <label class="checkbox-item" onclick="toggleCheckbox(this)">
                 <input type="checkbox" name="{{ field_prefix }}financing_{{ value }}" value="yes"
                        {{ 'checked' if prefill_data.get('financing_' + value) == 'yes' else '' }}>
+                <input type="hidden" name="{{ field_prefix }}financing_{{ value }}" value="">
                 <span>{{ label }}</span>
             </label>
             {% endfor %}

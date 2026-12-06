@@ -150,8 +150,10 @@ def test_assignee_can_access_intake_edit_gate(app, seed, agent_a_client):
             _clear_agent_assignments(seed['org_a'], seed['tx_a'], seed['agent_a'])
 
 
-def test_assignee_can_access_download_view_gate(app, seed, agent_a_client):
-    """Collaborator assignee passes CAP_VIEW used by download routes."""
+def test_assignee_can_access_download_view_gate(app, seed, agent_a_client, monkeypatch):
+    """A collaborator can obtain the archive link with view access alone."""
+    monkeypatch.setattr('services.supabase_storage.get_transaction_document_url',
+                        lambda path, expires_in: f'https://storage.example.test/{path}')
     with app.app_context():
         _clear_agent_assignments(seed['org_a'], seed['tx_a'], seed['agent_a'])
         _assign(
@@ -169,23 +171,20 @@ def test_assignee_can_access_download_view_gate(app, seed, agent_a_client):
         # Collaborator cannot edit
         assert can_edit_transaction(loaded, agent).allowed is False
 
-        doc = TransactionDocument.query.get(seed['doc_a'])
-        doc.status = 'signed'
-        doc.signed_file_path = 'org/tx/doc-signed.pdf'
+        doc = TransactionDocument(organization_id=seed['org_a'], transaction_id=seed['tx_a'],
+                                  template_slug='external', template_name='Signed file', status='signed',
+                                  document_source='external', signed_file_path='org/tx/doc-signed.pdf')
+        db.session.add(doc)
         db.session.commit()
+        doc_id = doc.id
 
     try:
-        # Auth gate must allow through; storage/mock may still 500 — not 403
-        resp = agent_a_client.get(
-            f'/transactions/{seed["tx_a"]}/documents/{seed["doc_a"]}/download'
-        )
-        assert resp.status_code != 403
-        assert resp.status_code != 404
+        resp = agent_a_client.get(f'/transactions/{seed["tx_a"]}/documents/{doc_id}/download')
+        assert resp.status_code == 200
+        assert resp.json['documents'][0]['url'] == 'https://storage.example.test/org/tx/doc-signed.pdf'
     finally:
         with app.app_context():
-            doc = TransactionDocument.query.get(seed['doc_a'])
-            doc.status = 'pending'
-            doc.signed_file_path = None
+            db.session.delete(db.session.get(TransactionDocument, doc_id))
             db.session.commit()
             _clear_agent_assignments(seed['org_a'], seed['tx_a'], seed['agent_a'])
 

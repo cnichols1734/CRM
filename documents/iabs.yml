@@ -24,7 +24,7 @@ display:
 # =============================================================================
 # DocuSeal roles: Broker, Seller, Agent, Seller 2
 # 
-# - Broker: Pre-filled in DocuSeal template (brokerage info)
+# - Broker: Filled from the brokerage draft (brokerage info)
 # - Agent: Auto-filled from user profile (agent/supervisor info)
 # - Seller/Seller 2: Provide initials and date during e-signature
 # =============================================================================
@@ -37,7 +37,7 @@ roles:
     name_source: user.full_name
     auto_complete: true  # All fields are readonly/pre-filled
 
-  # Broker role: Pre-filled in DocuSeal template, auto-completed
+  # Broker role: Filled from the brokerage draft, auto-completed
   - role_key: broker
     docuseal_role: Broker
     email_source: user.email
@@ -60,53 +60,53 @@ roles:
 # =============================================================================
 # FIELDS
 # =============================================================================
-# Broker fields use static Origen Realty company info.
+# Broker fields come from this transaction’s brokerage and saved draft.
 # Agent fields are auto-populated from the user's profile.
 # Seller fields are left null (manual entry during signing).
 # =============================================================================
 
 fields:
-  # Broker/Brokerage information (static Origen Realty company info)
+  # Broker/Brokerage information
   - field_key: broker_name
     docuseal_field: "Broker Name"
     role_key: broker
-    source: static:Origen Realty
+    source: brokerage.broker_name
 
   - field_key: broker_license
     docuseal_field: "Broker License Number"
     role_key: broker
-    source: static:9003104
+    source: brokerage.broker_license
 
   - field_key: broker_email
     docuseal_field: "Broker Email"
     role_key: broker
-    source: static:cassie@origenrealty.com
+    source: brokerage.broker_email
 
   - field_key: broker_phone
     docuseal_field: "Broker Phone"
     role_key: broker
-    source: static:(832) 419-0296
+    source: brokerage.broker_phone
 
   # Designated Broker information
   - field_key: designated_broker_name
     docuseal_field: "Designated Broker Name"
     role_key: broker
-    source: static:Cassie Nichols
+    source: brokerage.designated_broker_name
 
   - field_key: designated_broker_license
     docuseal_field: "Designated Broker license number"
     role_key: broker
-    source: static:633754
+    source: brokerage.designated_broker_license
 
   - field_key: designated_broker_email
     docuseal_field: "Designated Broker email"
     role_key: broker
-    source: static:cassie@origenrealty.com
+    source: brokerage.designated_broker_email
 
   - field_key: designated_broker_phone
     docuseal_field: "Designated Broker phone"
     role_key: broker
-    source: static:(832) 419-0296
+    source: brokerage.designated_broker_phone
 
   # Agent information (from user profile)
   - field_key: agent_name

@@ -8,6 +8,10 @@ from flask import request, jsonify, render_template, redirect, url_for, flash, a
 from flask_login import login_required, current_user
 from models import db, Transaction, TransactionDocument, DocumentSignature
 from services import audit_service
+from services.documents.source_policy import (
+    UPLOAD_GUIDANCE, is_delivered_document, packet_sources, requires_brokerage_pdf, stored_document_pdf_path,
+    uses_template_source,
+)
 from . import transactions_bp
 from .decorators import transactions_required, document_generation_required
 
@@ -35,35 +39,20 @@ def preview_all_documents(id):
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
     
-    # Get all document slugs from new system
-    all_definitions = DocumentLoader.get_sorted()
-    all_valid_slugs = [d.slug for d in all_definitions]
-    
-    # Get template-based documents
-    template_documents = transaction.documents.filter(
-        TransactionDocument.template_slug.in_(all_valid_slugs),
-        TransactionDocument.status.in_(['filled', 'draft', 'generated'])
-    ).order_by(TransactionDocument.created_at).all()
-    
-    # Get static documents (uploaded PDFs, no signing required)
-    static_documents = transaction.documents.filter(
-        TransactionDocument.document_source == 'static',
-        TransactionDocument.status == 'filled'
-    ).order_by(TransactionDocument.created_at).all()
-    
-    # Get external documents with field placements (ready for signature)
-    external_documents = transaction.documents.filter(
-        TransactionDocument.document_source == 'external',
-        TransactionDocument.status == 'filled'
-    ).order_by(TransactionDocument.created_at).all()
-    
+    template_documents, external_documents, static_documents, needs_upload = packet_sources(transaction, current_user.organization)
+
     # Combine all documents - template docs first, then static, then external
     documents = template_documents + static_documents + external_documents
     
+    blocked_ready = next((doc for doc in needs_upload if doc.status != 'pending'), None)
+    if blocked_ready or (needs_upload and not documents):
+        blocked_doc = blocked_ready or needs_upload[0]
+        flash(UPLOAD_GUIDANCE, 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
     if not documents:
         flash('No documents ready for preview. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
-    
+
     # Get participants for signer selection
     participants = transaction.participants.all()
     
@@ -107,10 +96,14 @@ def preview_all_documents(id):
     from services.supabase_storage import get_transaction_document_url
     
     preview_docs = []
+    static_ids = {doc.id for doc in static_documents}
+    external_ids = {doc.id for doc in external_documents}
     
     for doc in documents:
         # Get document definition from new system (only for template docs)
-        definition = DocumentLoader.get(doc.template_slug) if doc.document_source not in ['static', 'external'] else None
+        is_static = doc.id in static_ids
+        is_external = doc.id in external_ids
+        definition = None if is_static or is_external else DocumentLoader.get(doc.template_slug)
         
         # Build config object for template compatibility
         config = None
@@ -122,7 +115,7 @@ def preview_all_documents(id):
                 'icon': definition.display.icon,
                 'section_color_var': definition.display.color
             })()
-        elif doc.document_source == 'static':
+        elif is_static:
             # Static documents get teal color
             config = type('Config', (), {
                 'slug': doc.template_slug,
@@ -131,7 +124,7 @@ def preview_all_documents(id):
                 'icon': 'fa-file-pdf',
                 'section_color_var': 'teal'
             })()
-        elif doc.document_source == 'external':
+        elif is_external:
             # External documents get purple color
             config = type('Config', (), {
                 'slug': doc.template_slug,
@@ -152,20 +145,20 @@ def preview_all_documents(id):
             'embed_slug': None,
             'pdf_url': None,  # For static/external documents
             'document_source': doc.document_source,
-            'is_static': doc.document_source == 'static',
-            'is_external': doc.document_source == 'external',
+            'is_static': is_static,
+            'is_external': is_external,
             'error': None
         }
         
         # Handle static documents - show PDF preview from Supabase
-        if doc.document_source == 'static' and doc.source_file_path:
+        if is_static and doc.source_file_path:
             try:
                 doc_preview['pdf_url'] = get_transaction_document_url(doc.source_file_path, expires_in=3600)
             except Exception as e:
                 doc_preview['error'] = str(e)
         
         # Handle external documents - show PDF with field placement summary
-        elif doc.document_source == 'external' and doc.source_file_path:
+        elif is_external and doc.source_file_path:
             try:
                 doc_preview['pdf_url'] = get_transaction_document_url(doc.source_file_path, expires_in=3600)
                 
@@ -225,6 +218,7 @@ def preview_all_documents(id):
                     # Store submission ID for PDF printing
                     doc_preview['submission_id'] = preview_result.get('id')
                     doc.docuseal_submission_id = preview_result.get('id')
+                    doc.docuseal_template_id = str(definition.docuseal_template_id)
                 
                 # Update document status
                 doc.status = 'generated'
@@ -242,6 +236,7 @@ def preview_all_documents(id):
         transaction=transaction,
         documents=documents,
         preview_docs=preview_docs,
+        needs_upload=needs_upload,
         signers=signers,
         participants=participants,
         doc_configs={},  # No longer needed - config is in preview_docs
@@ -271,7 +266,6 @@ def send_all_for_signature(id):
     from services.documents import (
         DocumentLoader, FieldResolver, RoleBuilder, DocuSealClient
     )
-    from services.documents.types import Submitter
     from services.documents.exceptions import DocuSealAPIError
     
     transaction = Transaction.query.filter_by(id=id, organization_id=current_user.organization_id).first_or_404()
@@ -279,42 +273,33 @@ def send_all_for_signature(id):
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
     
-    # Get all document slugs from new system
-    all_definitions = DocumentLoader.get_sorted()
-    all_valid_slugs = [d.slug for d in all_definitions]
-    
-    # Get template-based documents (from YAML definitions)
-    template_documents = transaction.documents.filter(
-        TransactionDocument.template_slug.in_(all_valid_slugs),
-        TransactionDocument.status.in_(['filled', 'draft', 'generated'])
-    ).order_by(TransactionDocument.created_at).all()
-    
-    # Get external documents (uploaded PDFs with user-placed signature fields)
-    external_documents = transaction.documents.filter(
-        TransactionDocument.document_source == 'external',
-        TransactionDocument.status == 'filled'
-    ).order_by(TransactionDocument.created_at).all()
-    
-    # Get static documents (uploaded PDFs with no signatures - included for reference)
-    static_documents = transaction.documents.filter(
-        TransactionDocument.document_source == 'static',
-        TransactionDocument.status == 'filled'
-    ).order_by(TransactionDocument.created_at).all()
-    
+    template_documents, external_documents, static_documents, needs_upload = packet_sources(transaction, current_user.organization)
+
     # Combine all documents for tracking
     documents = template_documents + external_documents + static_documents
     
+    if needs_upload:
+        flash(UPLOAD_GUIDANCE, 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{needs_upload[0].id}'))
     if not documents:
         flash('No documents ready to send. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
-    
+
+    if any(not doc.source_file_path for doc in external_documents + static_documents):
+        flash('Upload the missing PDF in Documents before sending this packet.', 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+    for doc in external_documents:
+        placements = doc.field_placements or []
+        fields = placements.get('fields') if isinstance(placements, dict) else placements
+        if not fields:
+            flash(f'Add signature fields to {doc.template_name} before sending this packet.', 'warning')
+            return redirect(url_for('transactions.document_field_editor', id=id, doc_id=doc.id))
+
     # Get participants
     participants = transaction.participants.all()
     
     # Get key participants
     seller = next((p for p in participants if p.role == 'seller' and p.is_primary), None)
-    co_seller = next((p for p in participants if p.role == 'co_seller'), None)
-    listing_agent = next((p for p in participants if p.role == 'listing_agent'), None)
     
     if not seller or not seller.display_email:
         flash('No seller with email found. Please add seller contact information.', 'error')
@@ -322,14 +307,11 @@ def send_all_for_signature(id):
     
     try:
         # Import needed for external document handling
-        from services.supabase_storage import get_transaction_document_url
-        import base64
-        import requests as http_requests
+        from services.supabase_storage import get_document_as_base64
         
         # Step 1: Collect all template IDs, unique roles, and resolve fields for each document
         template_ids = []
-        unique_docuseal_roles = set()
-        auto_complete_roles = set()  # Roles that should be auto-completed (Agent, Broker)
+        role_completion = {}
         created_template_ids = []  # Track templates we create for cleanup
         
         # Fields grouped by docuseal_role (not role_key)
@@ -345,9 +327,8 @@ def send_all_for_signature(id):
             
             # Collect unique roles from this document
             for role_def in definition.roles:
-                unique_docuseal_roles.add(role_def.docuseal_role)
-                if role_def.auto_complete:
-                    auto_complete_roles.add(role_def.docuseal_role)
+                role = role_def.docuseal_role
+                role_completion[role] = role_completion.get(role, True) and role_def.auto_complete
             
             # Build context for field resolution
             context = {
@@ -386,10 +367,7 @@ def send_all_for_signature(id):
                 continue
             
             # Get the PDF from Supabase
-            pdf_url = get_transaction_document_url(doc.source_file_path, expires_in=300)
-            pdf_response = http_requests.get(pdf_url, timeout=30)
-            pdf_response.raise_for_status()
-            pdf_base64 = base64.b64encode(pdf_response.content).decode('utf-8')
+            pdf_base64 = get_document_as_base64(doc.source_file_path)
             
             # Convert field placements to DocuSeal format
             placements_data = doc.field_placements or {}
@@ -451,7 +429,7 @@ def send_all_for_signature(id):
                 
                 # Add role to unique roles
                 role_name = placement.get('role', 'Seller').replace('_', ' ').title()
-                unique_docuseal_roles.add(role_name)
+                role_completion[role_name] = False
             
             # Create a DocuSeal template from this external PDF
             external_id = f"tx-{transaction.id}-ext-{doc.id}"
@@ -463,9 +441,10 @@ def send_all_for_signature(id):
             )
             
             ext_template_id = template_result.get('id')
-            if ext_template_id:
-                template_ids.append(ext_template_id)
-                created_template_ids.append(ext_template_id)
+            if not ext_template_id:
+                raise ValueError(f'Could not prepare {doc.template_name} for signing.')
+            template_ids.append(ext_template_id)
+            created_template_ids.append(ext_template_id)
         
         # Process static documents (uploaded PDFs with no signature fields - included for reference)
         for doc in static_documents:
@@ -473,10 +452,7 @@ def send_all_for_signature(id):
                 continue
             
             # Get the PDF from Supabase
-            pdf_url = get_transaction_document_url(doc.source_file_path, expires_in=300)
-            pdf_response = http_requests.get(pdf_url, timeout=30)
-            pdf_response.raise_for_status()
-            pdf_base64 = base64.b64encode(pdf_response.content).decode('utf-8')
+            pdf_base64 = get_document_as_base64(doc.source_file_path)
             
             # Create a DocuSeal template with no fields (just includes the PDF in the package)
             # We still need at least one "role" for DocuSeal, use Seller as viewer
@@ -489,9 +465,10 @@ def send_all_for_signature(id):
             )
             
             static_template_id = template_result.get('id')
-            if static_template_id:
-                template_ids.append(static_template_id)
-                created_template_ids.append(static_template_id)
+            if not static_template_id:
+                raise ValueError(f'Could not prepare {doc.template_name} for signing.')
+            template_ids.append(static_template_id)
+            created_template_ids.append(static_template_id)
         
         if not template_ids:
             flash('No valid templates found for the documents.', 'error')
@@ -509,104 +486,10 @@ def send_all_for_signature(id):
         
         merged_template_id = merged_template.get('id')
         
-        # Get valid roles and fields from merged template
-        merged_submitters = merged_template.get('submitters', [])
-        merged_fields = merged_template.get('fields', [])
-        
-        # Build set of valid role names from merged template
-        valid_roles = {s.get('name') for s in merged_submitters}
-        
-        # Build mapping: submitter_uuid -> role name
-        submitter_uuid_to_role = {s.get('uuid'): s.get('name') for s in merged_submitters}
-        
-        # Build set of valid field names per role from merged template
-        valid_fields_by_role = {}
-        for field in merged_fields:
-            field_name = field.get('name')
-            submitter_uuid = field.get('submitter_uuid')
-            role_name = submitter_uuid_to_role.get(submitter_uuid)
-            if role_name and field_name:
-                if role_name not in valid_fields_by_role:
-                    valid_fields_by_role[role_name] = set()
-                valid_fields_by_role[role_name].add(field_name)
-        
-        # Step 3: Build submitters for each unique role
-        agent_email = listing_agent.display_email if listing_agent else current_user.email
-        agent_name = listing_agent.display_name if listing_agent else f"{current_user.first_name} {current_user.last_name}"
-        
-        # Normalize Agent/Broker - merged templates may consolidate roles
-        # Check what roles actually exist in the merged template
-        has_agent = 'Agent' in valid_roles
-        has_broker = 'Broker' in valid_roles
-        
-        # Merge Broker fields into Agent if only Agent exists in merged template
-        if 'Broker' in unique_docuseal_roles and has_agent and not has_broker:
-            broker_fields = fields_by_docuseal_role.get('Broker', [])
-            agent_fields = fields_by_docuseal_role.get('Agent', [])
-            fields_by_docuseal_role['Agent'] = agent_fields + broker_fields
-            unique_docuseal_roles.discard('Broker')
-            # Also merge auto_complete status
-            if 'Broker' in auto_complete_roles:
-                auto_complete_roles.add('Agent')
-                auto_complete_roles.discard('Broker')
-        elif 'Broker' in unique_docuseal_roles and not has_broker:
-            # Broker doesn't exist in merged template, try Agent
-            if has_agent:
-                fields_by_docuseal_role['Agent'] = fields_by_docuseal_role.get('Broker', [])
-                unique_docuseal_roles.add('Agent')
-            unique_docuseal_roles.discard('Broker')
-            if 'Broker' in auto_complete_roles:
-                auto_complete_roles.add('Agent')
-                auto_complete_roles.discard('Broker')
-        
-        # Filter fields to only those that exist in the merged template
-        for role_name in list(fields_by_docuseal_role.keys()):
-            valid_field_names = valid_fields_by_role.get(role_name, set())
-            if valid_field_names:
-                fields_by_docuseal_role[role_name] = [
-                    f for f in fields_by_docuseal_role[role_name]
-                    if f.get('name') in valid_field_names
-                ]
-        
-        # Only use roles that exist in the merged template
-        unique_docuseal_roles = unique_docuseal_roles & valid_roles
-        
-        submitters = []
-        participant_by_role = {}  # Track participant for each role for signature records
-        
-        for docuseal_role in unique_docuseal_roles:
-            # Determine email/name based on role
-            if docuseal_role == 'Seller':
-                email = seller.display_email
-                name = seller.display_name
-                participant_by_role['Seller'] = seller
-            elif docuseal_role == 'Seller 2':
-                # Skip Seller 2 if no co-seller
-                if not co_seller or not co_seller.display_email:
-                    continue
-                email = co_seller.display_email
-                name = co_seller.display_name
-                participant_by_role['Seller 2'] = co_seller
-            elif docuseal_role == 'Agent':
-                # Agent (and normalized Broker) uses the listing agent/current user
-                email = agent_email
-                name = agent_name
-                participant_by_role['Agent'] = listing_agent
-            else:
-                # Unknown role - skip
-                continue
-            
-            # Check if this role should be auto-completed
-            is_auto_complete = docuseal_role in auto_complete_roles
-            
-            submitters.append(Submitter(
-                role=docuseal_role,
-                email=email,
-                name=name,
-                fields=fields_by_docuseal_role.get(docuseal_role, []),
-                completed=is_auto_complete
-            ))
-        
+        submitters, participant_by_role = RoleBuilder.build_for_packet(
+            merged_template, fields_by_docuseal_role, role_completion, participants, current_user, for_send=True,
+        )
+
         if not submitters:
             flash('No valid submitters could be created. Please check participant information.', 'error')
             return redirect(url_for('transactions.preview_all_documents', id=id))
@@ -682,26 +565,29 @@ def send_all_for_signature(id):
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/preview')
 @login_required
 @transactions_required
-@document_generation_required
 def document_preview(id, doc_id):
-    """
-    Preview a filled document before sending for signature.
-    
-    Creates a DocuSeal submission with send_email=false for the agent to review
-    the document with pre-filled values. This is a "preview" submission that
-    gets replaced when the agent confirms and sends.
-    """
-    from services.documents import (
-        DocumentLoader, DocumentType, FieldResolver, RoleBuilder, DocuSealClient
-    )
-    
-    transaction = Transaction.query.filter_by(id=id, organization_id=current_user.organization_id).first_or_404()
-    
+    """Open the current document. Only new template previews require generation."""
+    from services.transaction_auth import CAP_VIEW, get_transaction_for_user
+
+    transaction, access = get_transaction_for_user(id, capability=CAP_VIEW)
+    if not transaction:
+        abort(404 if access.reason == 'not_found' else 403)
+    doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
+
+    if is_delivered_document(doc) or stored_document_pdf_path(doc):
+        return redirect(url_for('transactions.view_document_pdf', id=id, doc_id=doc.id))
+    return _generate_document_preview(id=id, doc_id=doc_id, transaction=transaction, doc=doc)
+
+
+@document_generation_required
+def _generate_document_preview(id, doc_id, transaction, doc):
+    from services.documents import DocumentLoader, FieldResolver, RoleBuilder, DocuSealClient
+
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
-    
-    doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
-    
+    if not uses_template_source(doc):
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+
     # Document must be filled to preview
     if doc.status not in ['filled', 'generated', 'draft']:
         flash('Please fill out the document form first.', 'error')
@@ -714,6 +600,10 @@ def document_preview(id, doc_id):
         flash('This document template is not yet configured.', 'error')
         return redirect(url_for('transactions.view_transaction', id=id))
     
+    if requires_brokerage_pdf(definition, current_user.organization):
+        flash(UPLOAD_GUIDANCE, 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{doc.id}'))
+
     # Check if template is configured in DocuSeal
     if not definition.docuseal_template_id and not DocuSealClient.is_mock_mode():
         flash('This document template is not yet configured for e-signature.', 'error')
@@ -747,6 +637,7 @@ def document_preview(id, doc_id):
         
         # Store preview submission ID so we can archive it later
         doc.docuseal_submission_id = preview_result.get('id')
+        doc.docuseal_template_id = str(definition.docuseal_template_id)
         doc.status = 'generated'  # Mark as generated/ready for review
         db.session.commit()
         
@@ -788,6 +679,13 @@ def send_for_signature(id, doc_id):
     
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
+    if not uses_template_source(doc) or doc.sent_at or doc.signed_at:
+        return jsonify(success=False, error='Open the document in Documents to manage its signatures.'), 409
+
+    definition = DocumentLoader.get(doc.template_slug)
+    if requires_brokerage_pdf(definition, current_user.organization):
+        return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
+
     if doc.status not in ['filled', 'generated']:
         return jsonify({
             'success': False, 
@@ -800,8 +698,6 @@ def send_for_signature(id, doc_id):
             'error': 'Document has already been sent for signature'
         }), 409
 
-    definition = DocumentLoader.get(doc.template_slug)
-    
     if not definition:
         return jsonify({
             'success': False,

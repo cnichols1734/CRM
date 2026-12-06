@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from models import (
     ClientPortalAccess,
     DeviceToken,
@@ -631,6 +633,65 @@ def test_document_file_returns_json_signed_url(app, seed, client, monkeypatch):
     assert missing.status_code == 404
     _assert_json_not_redirect(missing)
     assert 'url' not in (missing.get_json() or {})
+
+
+@pytest.mark.parametrize('status', ['sent', 'partially_signed', 'signed'])
+def test_agent_file_uses_delivered_artifact_after_archiving_failure(app, seed, client, monkeypatch, status):
+    from services.documents.docuseal_client import DocuSealClient
+    from services.documents.exceptions import DocuSealAPIError
+
+    token = _owner_token(client)
+    with app.app_context():
+        tx, _, _ = _seller_thread(seed, f'Synthetic archive {status}')
+        doc = _document_with_file(seed, tx)
+        doc.status = status
+        doc.signed_file_path = None
+        doc.source_file_path = 'synthetic/before-signing.pdf'
+        doc.docuseal_submission_id = '1234'
+        db.session.commit()
+        base = f'/api/agent/v1/transactions/{tx.id}/documents'
+        doc_id = doc.id
+    path = f'{base}/{doc_id}/file'
+    archived_calls = []
+    monkeypatch.setattr('services.supabase_storage.get_transaction_document_url',
+                        lambda *a, **k: archived_calls.append(a) or 'https://storage.example.test/original.pdf')
+
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+
+    def files(entries):
+        monkeypatch.setattr(DocuSealClient, 'get_submission_documents', lambda submission_id: entries)
+
+    unrelated = {'name': 'Other attachment', 'url': 'https://docuseal.example.test/other.pdf'}
+    correct = {'name': 'listing.PDF', 'url': 'https://docuseal.example.test/issued-listing.pdf'}
+    files({'documents': [unrelated, correct]})
+    rows = client.get(base, headers=_auth(token)).json['documents']
+    assert next(r for r in rows if r['id'] == doc_id)['has_file']
+    assert client.get(path, headers=_auth(token)).json == {'url': correct['url']}
+
+    for unavailable in ([], [unrelated, unrelated], [correct, correct], [{'name': 'listing', 'url': '/relative.pdf'}]):
+        files(unavailable)
+        response = client.get(path, headers=_auth(token))
+        assert response.status_code == 404
+        assert 'issued PDF' in response.json['error'] and 'url' not in response.json
+
+    assert not archived_calls
+    with app.app_context():
+        record = db.session.get(TransactionDocument, doc_id)
+        record.signed_file_path = 'synthetic/archived-final.pdf'
+        db.session.commit()
+    monkeypatch.setattr('services.supabase_storage.get_transaction_document_url',
+                        lambda path, **kwargs: archived_calls.append(path))
+    files([correct])
+    assert client.get(path, headers=_auth(token)).json == {'url': correct['url']}
+    assert archived_calls == ['synthetic/archived-final.pdf']
+
+    def offline(submission):
+        raise DocuSealAPIError('Provider offline', status_code=503)
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', offline)
+    response = client.get(path, headers=_auth(token))
+    assert response.status_code == 502
+    assert 'issued PDF' in response.json['error'] and 'url' not in response.json
+    assert all(c == 'synthetic/archived-final.pdf' for c in archived_calls)
 
 
 def test_document_file_rejects_client_jwt_and_other_org(app, seed, client, monkeypatch):
