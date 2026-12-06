@@ -346,17 +346,24 @@
     {% if preview_info.upload_required %}
     <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='listing-documents') }}" class="crm-btn crm-btn-primary">Open Documents</a>
     {% else %}
+    {% if document.status != 'pending' %}
     <button onclick="printDocument()"
         class="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-2 transition-colors">
         <i class="fas fa-print text-slate-500"></i>
         Print
     </button>
-    <a href="{{ url_for('transactions.document_preview', id=transaction.id, doc_id=document.id) }}"
-        onclick="showLoadingOverlay('Generating Preview...', 'This may take a few moments')"
-        class="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-lg flex items-center gap-2 shadow-sm transition-all">
-        <i class="fas fa-paper-plane"></i>
-        Continue to Send
-    </a>
+    {% endif %}
+    {% if can_edit %}
+    <form method="post" action="{{ url_for('transactions.save_document_form', id=transaction.id, doc_id=document.id) }}"
+          onsubmit="showLoadingOverlay('Preparing preview…', 'This may take a few moments')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+        <button type="submit" name="submit_action" value="continue"
+                class="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-lg flex items-center gap-2 shadow-sm transition-all">
+            <i class="fas fa-file-signature"></i>
+            Save and continue
+        </button>
+    </form>
+    {% endif %}
     {% endif %}
 </div>
 

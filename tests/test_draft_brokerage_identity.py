@@ -168,9 +168,51 @@ def test_historical_disclosure_survives_all_form_routes(app, seed, owner_a_clien
     assert owner_a_client.get(f'{tx}/{draft}/form').status_code == 302
     assert owner_a_client.post(f'{tx}/{draft}/form', json={'field_data': {'broker_name': 'New'}}).status_code == 409
     owner_a_client.get(f'{tx}/fill-all')
-    owner_a_client.post(f'{tx}/fill-all', data={f'doc_{draft}_field_broker_name': 'New'})
+    owner_a_client.post(f'{tx}/fill-all', data={f'doc_{draft}_field_broker_name': 'New',
+                                                'pending_preview_id': str(draft)})
     with app.app_context():
         doc = db.session.get(TransactionDocument, draft)
         assert doc.field_data == historical
         assert doc.status == status
         assert doc.docuseal_submission_id == 'original-submission'
+
+@pytest.mark.parametrize('bulk', [False, True])
+def test_legacy_pending_preview_is_confirmed_only_on_explicit_save(app, seed, owner_a_client, draft, monkeypatch, bulk):
+    from services.documents import source_policy
+
+    tx = f'/transactions/{seed["tx_a"]}/documents'
+    single = f'{tx}/{draft}/form'
+    combined = f'{tx}/fill-all'
+    definition = DocumentLoader.get('wire-fraud-warning')
+    monkeypatch.setitem(source_policy.TEMPLATE_SOURCE_OWNERS, definition.docuseal_template_id, 'test-realty-a')
+    saved = {'broker_printed_name': 'Broker at preparation', '_meta': {'original': True}}
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        doc.template_slug = definition.slug
+        doc.field_data = saved
+        doc.status = 'pending'
+        db.session.commit()
+
+    response = owner_a_client.get(combined if bulk else single)
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    if bulk:
+        assert f'name="pending_preview_id" value="{draft}"' in html
+    else:
+        assert 'Save and continue' in html
+        assert f'action="{single}"' in html
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        assert doc.status == 'pending' and doc.field_data == saved
+
+    data = {'submit_action': 'continue'}
+    if bulk:
+        data['pending_preview_id'] = str(draft)
+    response = owner_a_client.post(combined if bulk else single, data=data)
+    assert response.status_code == 302
+    assert response.location.endswith('/preview-all' if bulk else '/preview')
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        assert doc.status == 'filled'
+        assert doc.field_data['broker_printed_name'] == 'Broker at preparation'
+        assert doc.field_data['_meta'] == {'original': True}

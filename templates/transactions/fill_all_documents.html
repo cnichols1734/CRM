@@ -714,6 +714,10 @@
         <form id="fillAllForm" method="POST"
             action="{{ url_for('transactions.save_all_documents', id=transaction.id) }}">
 
+            {% for preview in preview_data if preview.doc.status == 'pending' and not preview.upload_required %}
+            <input type="hidden" name="pending_preview_id" value="{{ preview.doc.id }}">
+            {% endfor %}
+
             {% for doc in documents %}
             {% set config = doc_configs.get(doc.template_slug) %}
 

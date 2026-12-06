@@ -43,7 +43,7 @@ def _draft_is_editable(doc):
 
 def _updated_draft_fields(doc, submitted):
     existing = doc.field_data or {}
-    if doc.template_slug not in ('listing-agreement', 'iabs'):
+    if doc.template_slug != 'listing-agreement':
         # Preserve the replacement semantics of other full-form editors.
         existing = {key: value for key, value in existing.items() if str(key).startswith('_')}
     changes = visible_field_data(submitted)
@@ -443,7 +443,8 @@ def save_document_form(id, doc_id):
     """Save the document form data."""
     transaction = _require_tx(id, CAP_EDIT)
 
-    doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
+    doc = (TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id)
+           .with_for_update().first_or_404())
     
     if not _draft_is_editable(doc):
         return jsonify({'success': False, 'error': 'This document is no longer a draft.'}), 409
@@ -464,8 +465,14 @@ def save_document_form(id, doc_id):
         new_fields = set(field_data.keys())
         changed_fields = list(new_fields - old_fields) if old_fields != new_fields else list(new_fields)
 
-        # A partial update must retain saved legal terms and server-owned metadata.
-        doc.field_data = _updated_draft_fields(doc, field_data)
+        from services.documents import DocumentLoader
+        definition = DocumentLoader.get(doc.template_slug)
+        if uses_template_source(doc) and definition and definition.is_pdf_preview:
+            if doc.status == 'pending':
+                initialize_template_draft(doc, transaction, current_user)
+            doc.field_data = {**(doc.field_data or {}), **visible_field_data(field_data)}
+        else:
+            doc.field_data = _updated_draft_fields(doc, field_data)
         doc.status = 'filled'
 
         # Log audit event
@@ -686,7 +693,7 @@ def save_all_documents(id):
     # Get documents with specialized forms
     documents = _editable_template_query(transaction).filter(
         TransactionDocument.template_slug.in_(form_driven_slugs)
-    ).all()
+    ).order_by(TransactionDocument.id).with_for_update().all()
     
     try:
         for doc in documents:
@@ -705,6 +712,21 @@ def save_all_documents(id):
                 doc.field_data = _updated_draft_fields(doc, field_data)
                 doc.status = 'filled'
         
+        # Confirm only the pending previews the agent actually saw on this page.
+        preview_ids = request.form.getlist('pending_preview_id', type=int)
+        saved_previews = 0
+        if preview_ids:
+            pending = _editable_template_query(transaction).filter(
+                TransactionDocument.id.in_(preview_ids),
+                TransactionDocument.status == 'pending',
+            ).order_by(TransactionDocument.id).with_for_update()
+            for doc in pending:
+                definition = DocumentLoader.get(doc.template_slug)
+                if (definition and definition.is_pdf_preview
+                        and not requires_brokerage_pdf(definition, current_user.organization)):
+                    initialize_template_draft(doc, transaction, current_user)
+                    saved_previews += 1
+
         db.session.commit()
         
         # Check if this is "Save All & Continue" (redirect to preview) or just "Save All Drafts"
@@ -715,7 +737,7 @@ def save_all_documents(id):
             return redirect(url_for('transactions.preview_all_documents', id=id))
         else:
             # Just saving drafts - go back to fill form
-            flash(f'Successfully saved {len(documents)} document(s) as drafts.', 'success')
+            flash(f'Successfully saved {len(documents) + saved_previews} document(s) as drafts.', 'success')
             return redirect(url_for('transactions.fill_all_documents', id=id))
         
     except Exception as e:

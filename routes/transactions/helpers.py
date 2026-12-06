@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 
 def initialize_template_draft(doc, transaction, agent):
-    """Snapshot fields when a new stock draft is created or a placeholder converted."""
+    """Snapshot missing fields for a new or explicitly confirmed stock draft."""
     from services.documents import DocumentLoader, FieldResolver
 
     definition = DocumentLoader.get(doc.template_slug)
