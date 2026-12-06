@@ -7,10 +7,15 @@ from flask import request, jsonify, render_template, redirect, url_for, flash, a
 from flask_login import login_required, current_user
 from models import db, Transaction, TransactionDocument, DocumentSignature
 from services import audit_service
-from services.transaction_auth import CAP_EDIT, CAP_VIEW, get_transaction_for_user
+from services.document_extractor import visible_field_data
+from services.transaction_auth import CAP_EDIT, CAP_VIEW, can_edit_transaction, get_transaction_for_user
+from services.documents.source_policy import (
+    UPLOAD_GUIDANCE, needs_brokerage_pdf, requires_brokerage_pdf, unsigned_template_filter, uses_template_source,
+)
+from services.documents.field_resolver import brokerage_defaults
 from . import transactions_bp
 from .decorators import transactions_required, document_generation_required
-from .helpers import build_prefill_data
+from .helpers import build_prefill_data, initialize_template_draft
 
 
 def _require_tx(transaction_id, capability=CAP_EDIT):
@@ -19,6 +24,37 @@ def _require_tx(transaction_id, capability=CAP_EDIT):
     if not tx:
         abort(403 if decision.reason != 'not_found' else 404)
     return tx
+
+
+EDITABLE_DOCUMENT_STATUSES = ('pending', 'draft', 'filled', 'generated')
+
+
+def _editable_template_query(transaction):
+    return transaction.documents.filter(
+        TransactionDocument.status.in_(EDITABLE_DOCUMENT_STATUSES),
+        unsigned_template_filter(),
+    )
+
+
+def _draft_is_editable(doc):
+    return (doc.status in EDITABLE_DOCUMENT_STATUSES
+            and not (doc.sent_at or doc.signed_at or doc.signed_file_path))
+
+
+def _updated_draft_fields(doc, submitted):
+    existing = doc.field_data or {}
+    if doc.template_slug not in ('listing-agreement', 'iabs'):
+        # Preserve the replacement semantics of other full-form editors.
+        existing = {key: value for key, value in existing.items() if str(key).startswith('_')}
+    changes = visible_field_data(submitted)
+    if doc.template_slug == 'listing-agreement':
+        # Older integrations can have stored the printed-field names.
+        if 'broker_license_number' in existing and 'broker_license' in changes:
+            changes.setdefault('broker_license_number', changes['broker_license'])
+        if ('broker_printed_name' in existing and 'broker_name' in changes
+                and existing['broker_printed_name'] == existing.get('broker_name')):
+            changes.setdefault('broker_printed_name', changes['broker_name'])
+    return {**existing, **changes}
 
 
 def _is_docuseal_signed(doc):
@@ -85,6 +121,8 @@ def add_document(id):
                 existing.is_placeholder = False  # No longer a placeholder since we're generating from template
                 existing.included_reason = reason if reason != 'Manually added' else existing.included_reason
                 
+                initialize_template_draft(existing, transaction, current_user)
+
                 # Log audit event
                 audit_service.log_event(
                     event_type='document_placeholder_converted',
@@ -123,6 +161,7 @@ def add_document(id):
             included_reason=reason,
             status='pending'
         )
+        initialize_template_draft(doc, transaction, current_user)
         db.session.add(doc)
         db.session.flush()  # Get doc ID
 
@@ -247,6 +286,17 @@ def document_form(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
+    if not _draft_is_editable(doc):
+        if doc.signed_file_path:
+            return redirect(url_for('transactions.view_stored_signed_document', id=id, doc_id=doc.id))
+        return redirect(url_for('transactions.view_transaction', id=id))
+
+    if not uses_template_source(doc):
+        if doc.source_file_path:
+            return redirect(url_for('transactions.view_document_pdf', id=id, doc_id=doc.id))
+        flash(UPLOAD_GUIDANCE, 'info')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+
     # Get document definition from new system
     definition = DocumentLoader.get(doc.template_slug)
     
@@ -263,31 +313,18 @@ def document_form(id, doc_id):
         # Resolve fields from definition
         resolved_fields = FieldResolver.resolve(definition, context)
         
-        # Store resolved field data for display
-        field_data_for_display = {}
-        for field in resolved_fields:
-            if field.value:
-                field_data_for_display[field.field_key] = field.value
-        
-        # Update document field_data
-        # For IABS check agent_name, for others just check if we have any resolved fields
-        if not doc.field_data or (doc.template_slug == 'iabs' and not doc.field_data.get('agent_name')):
-            doc.field_data = field_data_for_display
-            doc.status = 'filled'
-            db.session.commit()
-        elif field_data_for_display:
-            doc.field_data = field_data_for_display
-            if doc.status == 'pending':
-                doc.status = 'filled'
-                db.session.commit()
-        
+        display_fields = {field.field_key: field.value for field in resolved_fields if field.value is not None}
+        display_fields.update(doc.field_data or {})
+
         preview_info = {
             'embed_src': None,
             'mock_mode': DocuSealClient.is_mock_mode(),
             'error': None
         }
         
-        if not DocuSealClient.is_mock_mode():
+        if requires_brokerage_pdf(definition, current_user.organization):
+            preview_info.update(error=UPLOAD_GUIDANCE, mock_mode=False, upload_required=True)
+        elif not preview_info['mock_mode']:
             try:
                 # Build submitters using new system
                 submitters = RoleBuilder.build_for_preview(
@@ -324,7 +361,9 @@ def document_form(id, doc_id):
             transaction=transaction,
             document=doc,
             config=config,
-            preview_info=preview_info
+            preview_info=preview_info,
+            display_fields=display_fields,
+            can_edit=can_edit_transaction(transaction).allowed
         )
     
     # Get participants for the form
@@ -345,6 +384,7 @@ def document_form(id, doc_id):
             transaction=transaction,
             document=doc,
             participants=participants,
+            brokerage_defaults=brokerage_defaults(current_user.organization),
             prefill_data=prefill_data
         )
     
@@ -355,6 +395,7 @@ def document_form(id, doc_id):
             transaction=transaction,
             document=doc,
             participants=participants,
+            brokerage_defaults=brokerage_defaults(current_user.organization),
             prefill_data=prefill_data
         )
     
@@ -404,6 +445,9 @@ def save_document_form(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
+    if not _draft_is_editable(doc):
+        return jsonify({'success': False, 'error': 'This document is no longer a draft.'}), 409
+
     try:
         # Get form data
         if request.is_json:
@@ -416,18 +460,12 @@ def save_document_form(id, doc_id):
                     field_data[key[6:]] = request.form.get(key)
         
         # Track changed fields for audit
-        from services.document_extractor import visible_field_data
-
         old_fields = set(visible_field_data(doc.field_data))
         new_fields = set(field_data.keys())
         changed_fields = list(new_fields - old_fields) if old_fields != new_fields else list(new_fields)
 
-        # Preserve server-owned provenance, classification and baseline metadata.
-        # Form edits can change visible values but cannot replace private keys.
-        private_fields = {key: value for key, value in (doc.field_data or {}).items()
-                          if str(key).startswith('_')}
-        field_data = {**visible_field_data(field_data), **private_fields}
-        doc.field_data = field_data
+        # A partial update must retain saved legal terms and server-owned metadata.
+        doc.field_data = _updated_draft_fields(doc, field_data)
         doc.status = 'filled'
 
         # Log audit event
@@ -488,14 +526,14 @@ def fill_all_documents(id):
     preview_slugs = [d.slug for d in all_definitions if d.is_pdf_preview]
     
     # Get all documents for this transaction that have specialized forms
-    documents = transaction.documents.filter(
+    documents = _editable_template_query(transaction).filter(
         TransactionDocument.template_slug.in_(form_driven_slugs)
     ).order_by(TransactionDocument.created_at).all()
     # Always show listing agreement first in the fill-all UI
     documents = sorted(documents, key=lambda d: (0 if d.template_slug == 'listing-agreement' else 1, d.created_at))
     
     # Get preview-only documents (like IABS)
-    preview_documents = transaction.documents.filter(
+    preview_documents = _editable_template_query(transaction).filter(
         TransactionDocument.template_slug.in_(preview_slugs)
     ).order_by(TransactionDocument.created_at).all()
     
@@ -521,9 +559,13 @@ def fill_all_documents(id):
     # Build prefill data (shared across all documents)
     prefill_data = build_prefill_data(transaction, participants)
     
-    # Merge in any existing field data from all documents
-    from services.document_extractor import visible_field_data
+    # Keep each listing draft's saved terms local to its own form.
+    listing_prefills = {
+        doc.id: {**prefill_data, **visible_field_data(doc.field_data)}
+        for doc in documents if doc.template_slug == 'listing-agreement'
+    }
 
+    # Merge in any existing field data from all documents
     for doc in documents:
         if doc.field_data:
             # Prefix document-specific fields with doc slug to avoid collisions
@@ -570,17 +612,6 @@ def fill_all_documents(id):
         # Resolve fields from definition
         resolved_fields = FieldResolver.resolve(definition, context)
         
-        # Store resolved field data
-        field_data_for_display = {}
-        for field in resolved_fields:
-            if field.value:
-                field_data_for_display[field.field_key] = field.value
-        
-        # Update document field_data and status
-        doc.field_data = field_data_for_display
-        doc.status = 'filled'
-        db.session.commit()
-        
         # Build compatible config object
         config = type('Config', (), {
             'name': definition.name,
@@ -596,7 +627,9 @@ def fill_all_documents(id):
             'error': None
         }
         
-        if not DocuSealClient.is_mock_mode():
+        if requires_brokerage_pdf(definition, current_user.organization):
+            preview_info.update(error=UPLOAD_GUIDANCE, mock_mode=False, upload_required=True)
+        elif not preview_info['mock_mode']:
             try:
                 # Build submitters using new system
                 submitters = RoleBuilder.build_for_preview(
@@ -622,6 +655,8 @@ def fill_all_documents(id):
         documents=documents,
         participants=participants,
         prefill_data=prefill_data,
+        brokerage_defaults=brokerage_defaults(current_user.organization),
+        listing_prefills=listing_prefills,
         doc_configs=doc_configs,  # Pass configs for dynamic template rendering
         preview_data=preview_data,  # Preview-only documents with embed URLs
         has_preview_docs=len(preview_data) > 0,
@@ -649,7 +684,7 @@ def save_all_documents(id):
     form_driven_slugs = [d.slug for d in all_definitions if d.is_form_driven]
     
     # Get documents with specialized forms
-    documents = transaction.documents.filter(
+    documents = _editable_template_query(transaction).filter(
         TransactionDocument.template_slug.in_(form_driven_slugs)
     ).all()
     
@@ -667,7 +702,7 @@ def save_all_documents(id):
             
             # Only update if we have data for this doc
             if field_data:
-                doc.field_data = field_data
+                doc.field_data = _updated_draft_fields(doc, field_data)
                 doc.status = 'filled'
         
         db.session.commit()
@@ -820,12 +855,9 @@ def upload_static_document(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
-    # Document must be a placeholder in pending status
-    if not doc.is_placeholder:
-        return jsonify({
-            'success': False,
-            'error': 'This document is not a placeholder. Use the appropriate upload method.'
-        }), 400
+    replacing_stock = needs_brokerage_pdf(doc, current_user.organization)
+    if not _draft_is_editable(doc) or not (doc.is_placeholder or replacing_stock):
+        return jsonify(success=False, error='Choose an open document slot for this PDF.'), 400
     
     # Check if file was uploaded
     if 'file' not in request.files:
@@ -868,6 +900,9 @@ def upload_static_document(id, doc_id):
         )
         
         # Update document record
+        if replacing_stock:
+            doc.docuseal_template_id = None
+            doc.docuseal_submission_id = None
         doc.source_file_path = result['path']
         doc.signed_original_filename = file.filename
         doc.document_source = 'static'
@@ -1088,12 +1123,9 @@ def upload_placeholder_for_signature(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
-    # Document must be a placeholder in pending status
-    if not doc.is_placeholder:
-        return jsonify({
-            'success': False,
-            'error': 'This document is not a placeholder. Use the appropriate upload method.'
-        }), 400
+    replacing_stock = needs_brokerage_pdf(doc, current_user.organization)
+    if not _draft_is_editable(doc) or not (doc.is_placeholder or replacing_stock):
+        return jsonify(success=False, error='Choose an open document slot for this PDF.'), 400
     
     # Check if file was uploaded
     if 'file' not in request.files:
@@ -1136,6 +1168,9 @@ def upload_placeholder_for_signature(id, doc_id):
         )
         
         # Update document record - convert placeholder to external
+        if replacing_stock:
+            doc.docuseal_template_id = None
+            doc.docuseal_submission_id = None
         doc.source_file_path = result['path']
         doc.signed_original_filename = file.filename
         doc.document_source = 'external'
@@ -1157,7 +1192,7 @@ def upload_placeholder_for_signature(id, doc_id):
                 'original_filename': file.filename,
                 'file_size': file_size,
                 'storage_path': result['path'],
-                'was_placeholder': True
+                'was_placeholder': bool(doc.is_placeholder)
             },
             source='app',
             actor_id=current_user.id

@@ -740,7 +740,9 @@
             <!-- Include the form content from registry-defined partial template -->
             {% if config %}
             <div class="doc-section" style="--section-color: {{ config.section_color_var }}">
+                {% with prefill_data = listing_prefills.get(doc.id, prefill_data) %}
                 {% include config.partial_template %}
+                {% endwith %}
             </div>
             {% else %}
             <!-- No specialized form for this document type -->
@@ -872,6 +874,9 @@
                         </div>
                         <h4 class="text-lg font-semibold text-red-800 mb-2">Preview Error</h4>
                         <p class="text-red-600 text-center max-w-md">{{ preview.error }}</p>
+                        {% if preview.upload_required %}
+                        <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='listing-documents') }}" class="crm-btn crm-btn-secondary mt-3">Open Documents</a>
+                        {% endif %}
                     </div>
                     {% else %}
                     <!-- No preview available -->
