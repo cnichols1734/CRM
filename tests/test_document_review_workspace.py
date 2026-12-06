@@ -167,7 +167,7 @@ def test_pdf_proxy_streams_inline_pdf(app, seed, owner_a_client, monkeypatch):
         disposition = response.headers.get('Content-Disposition', '')
         assert 'inline' in disposition
         assert 'Offer.pdf' in disposition
-        assert response.headers.get('Cache-Control') == 'private, max-age=300'
+        assert response.headers.get('Cache-Control') == 'private, no-cache'
     finally:
         with app.app_context():
             doc = db.session.get(TransactionDocument, seed['doc_a'])

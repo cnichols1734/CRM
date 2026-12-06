@@ -10,7 +10,8 @@ from services import audit_service
 from services.document_extractor import visible_field_data
 from services.transaction_auth import CAP_EDIT, CAP_VIEW, can_edit_transaction, get_transaction_for_user
 from services.documents.source_policy import (
-    UPLOAD_GUIDANCE, needs_brokerage_pdf, requires_brokerage_pdf, unsigned_template_filter, uses_template_source,
+    UPLOAD_GUIDANCE, is_delivered_document, needs_brokerage_pdf, requires_brokerage_pdf, unsigned_template_filter,
+    uses_template_source,
 )
 from services.documents.field_resolver import listing_form_values
 from . import transactions_bp
@@ -287,8 +288,8 @@ def document_form(id, doc_id):
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
     if not _draft_is_editable(doc):
-        if doc.signed_file_path:
-            return redirect(url_for('transactions.view_stored_signed_document', id=id, doc_id=doc.id))
+        if doc.signed_file_path or is_delivered_document(doc):
+            return redirect(url_for('transactions.view_document_pdf', id=id, doc_id=doc.id))
         return redirect(url_for('transactions.view_transaction', id=id))
 
     if not uses_template_source(doc):

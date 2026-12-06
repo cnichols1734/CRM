@@ -706,3 +706,107 @@ def test_pending_restricted_draft_blocks_send_while_ready_upload_remains_printab
         assert db.session.get(TransactionDocument, blocked_id).status == 'pending'
         assert db.session.get(TransactionDocument, placeholder_id).status == 'pending'
         assert db.session.get(TransactionDocument, archived_id).signed_file_path == 'synthetic/historical.pdf'
+
+
+@pytest.mark.parametrize(('status', 'source', 'archived_path', 'expected'), [
+    ('filled', 'external', None, 'original'),
+    ('sent', 'external', None, 'provider'),
+    ('partially_signed', 'external', None, 'provider'),
+    ('signed', 'external', None, 'provider'),
+    ('signed', 'external', 'archived.pdf', 'archived'),
+    ('signed', 'external', 'unavailable.pdf', 'provider'),
+    ('signed', 'hybrid', 'original.pdf', 'provider'),
+])
+def test_current_web_pdf_before_and_after_signing(
+        app, seed, owner_a_client, transaction_record, monkeypatch, status, source, archived_path, expected):
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from services import supabase_storage
+    from services.documents import DocuSealClient
+    from unittest.mock import Mock
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', False)
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    provider_url = 'https://example.test/current.pdf'
+    assets = Mock(return_value=[{'name': 'Disclosure', 'url': provider_url}])
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', assets)
+    files = {'archived.pdf': b'%PDF-1.4 archived', 'original.pdf': b'%PDF-1.4 original'}
+    monkeypatch.setattr(supabase_storage, 'download_document', files.__getitem__)
+    def stored_url(path, expires_in):
+        if path not in files:
+            raise FileNotFoundError(path)
+        return f'/stored/{path}'
+
+    monkeypatch.setattr(supabase_storage, 'get_transaction_document_url', stored_url)
+    download = Mock()
+    download.iter_content.side_effect = lambda chunk_size: iter([b'%PDF-1.4 ', b'provider'])
+    fetch = Mock(return_value=download)
+    monkeypatch.setattr('routes.transactions.download.requests.get', fetch)
+    with app.app_context():
+        from datetime import datetime
+        doc = TransactionDocument(transaction_id=transaction_record, organization_id=seed['org_a'],
+                                  template_slug='iabs', template_name='Disclosure', document_source=source,
+                                  source_file_path='original.pdf', signed_file_path=archived_path, status=status,
+                                  sent_at=datetime.utcnow() if status != 'filled' else None,
+                                  docuseal_submission_id='403' if status != 'filled' else None)
+        db.session.add(doc)
+        db.session.commit()
+        base = f'/transactions/{transaction_record}/documents/{doc.id}'
+
+    for route in ('pdf', 'preview', 'form'):
+        response = owner_a_client.get(f'{base}/{route}', follow_redirects=True)
+        assert response.status_code == 200
+        assert response.mimetype == 'application/pdf'
+        assert response.data == f'%PDF-1.4 {expected}'.encode()
+        assert response.headers['Cache-Control'] == 'private, no-cache'
+        response.close()
+    printed = owner_a_client.get(f'{base}/print-pdf').get_json()
+    if printed['url'] == base + '/pdf':
+        response = owner_a_client.get(printed['url'])
+        assert response.data == f'%PDF-1.4 {expected}'.encode()
+        response.close()
+    else:
+        assert expected == 'provider' and printed['url'] == provider_url
+    if status == 'signed':
+        url = provider_url if expected == 'provider' else '/stored/archived.pdf'
+        assert owner_a_client.get(f'{base}/download').get_json()['documents'][0]['url'] == url
+        assert owner_a_client.get(f'{base}/view-signed').get_json()['url'] == url
+    if expected == 'provider':
+        fetch.assert_called_with(provider_url, timeout=(5, 30), stream=True)
+        assert download.close.call_count == fetch.call_count
+    else:
+        fetch.assert_not_called()
+        assets.assert_not_called()
+
+
+@pytest.mark.parametrize('failure', ['no_submission', 'missing_pdf', 'provider_error', 'invalid_file'])
+def test_missing_signing_copy_never_opens_the_unsigned_upload(
+        app, seed, owner_a_client, transaction_record, monkeypatch, failure):
+    from unittest.mock import Mock
+    from services import supabase_storage
+    from services.documents import DocuSealClient
+
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    monkeypatch.setattr(supabase_storage, 'download_document', lambda path: pytest.fail(f'Read unsigned PDF: {path}'))
+    assets = Mock(return_value=[])
+    if failure == 'provider_error':
+        assets.side_effect = RuntimeError('provider offline')
+    if failure == 'invalid_file':
+        assets.return_value = [{'url': 'https://example.test/current.pdf'}]
+        download = Mock()
+        download.iter_content.side_effect = lambda chunk_size: iter([b'Provider error page'])
+        monkeypatch.setattr('routes.transactions.download.requests.get', lambda *args, **kwargs: download)
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', assets)
+    with app.app_context():
+        doc = TransactionDocument(transaction_id=transaction_record, organization_id=seed['org_a'],
+                                  template_slug='iabs', template_name='Disclosure', document_source='external',
+                                  source_file_path='unsigned.pdf', status='signed',
+                                  docuseal_submission_id=None if failure == 'no_submission' else '403')
+        db.session.add(doc)
+        db.session.commit()
+        base = f'/transactions/{transaction_record}/documents/{doc.id}'
+    for route in ('pdf', 'preview', 'form', 'download', 'view-signed', 'print-pdf'):
+        if failure == 'invalid_file' and route in ('download', 'view-signed', 'print-pdf'):
+            continue  # A link-only action does not download the file.
+        response = owner_a_client.get(f'{base}/{route}', follow_redirects=True)
+        assert response.status_code == (404 if failure in ('no_submission', 'missing_pdf') else 502)
+        assert response.get_json() == {'success': False, 'error': 'The signing copy of this document is unavailable.'}

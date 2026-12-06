@@ -9,7 +9,8 @@ from flask_login import login_required, current_user
 from models import db, Transaction, TransactionDocument, DocumentSignature
 from services import audit_service
 from services.documents.source_policy import (
-    UPLOAD_GUIDANCE, packet_sources, requires_brokerage_pdf, uses_template_source,
+    UPLOAD_GUIDANCE, is_delivered_document, packet_sources, requires_brokerage_pdf, stored_document_pdf_path,
+    uses_template_source,
 )
 from . import transactions_bp
 from .decorators import transactions_required, document_generation_required
@@ -564,29 +565,27 @@ def send_all_for_signature(id):
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/preview')
 @login_required
 @transactions_required
-@document_generation_required
 def document_preview(id, doc_id):
-    """
-    Preview a filled document before sending for signature.
-    
-    Creates a DocuSeal submission with send_email=false for the agent to review
-    the document with pre-filled values. This is a "preview" submission that
-    gets replaced when the agent confirms and sends.
-    """
-    from services.documents import (
-        DocumentLoader, DocumentType, FieldResolver, RoleBuilder, DocuSealClient
-    )
-    
-    transaction = Transaction.query.filter_by(id=id, organization_id=current_user.organization_id).first_or_404()
-    
+    """Open the current document. Only new template previews require generation."""
+    from services.transaction_auth import CAP_VIEW, get_transaction_for_user
+
+    transaction, access = get_transaction_for_user(id, capability=CAP_VIEW)
+    if not transaction:
+        abort(404 if access.reason == 'not_found' else 403)
+    doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
+
+    if is_delivered_document(doc) or stored_document_pdf_path(doc):
+        return redirect(url_for('transactions.view_document_pdf', id=id, doc_id=doc.id))
+    return _generate_document_preview(id=id, doc_id=doc_id, transaction=transaction, doc=doc)
+
+
+@document_generation_required
+def _generate_document_preview(id, doc_id, transaction, doc):
+    from services.documents import DocumentLoader, FieldResolver, RoleBuilder, DocuSealClient
+
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
-    
-    doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
-    
-    if doc.source_file_path or doc.signed_file_path:
-        return redirect(url_for('transactions.view_document_pdf', id=id, doc_id=doc.id))
-    if not uses_template_source(doc) or doc.sent_at or doc.signed_at:
+    if not uses_template_source(doc):
         return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
 
     # Document must be filled to preview

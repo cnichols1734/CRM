@@ -6,11 +6,17 @@ Document download and print routes.
 import logging
 import re
 from datetime import datetime
+from itertools import chain
+
+import requests
 
 from flask import Response, abort, jsonify, request, url_for
 from flask_login import login_required, current_user
 from models import db, TransactionDocument
-from services.documents.source_policy import UPLOAD_GUIDANCE, packet_sources, requires_brokerage_pdf, uses_template_source
+from services.documents.source_policy import (
+    UPLOAD_GUIDANCE, is_delivered_document, issued_pdf_url, packet_sources, requires_brokerage_pdf,
+    stored_document_pdf_path, uses_template_source,
+)
 from services.transaction_auth import CAP_VIEW, get_transaction_for_user
 from . import transactions_bp
 from .decorators import transactions_required
@@ -35,6 +41,30 @@ def _safe_inline_filename(name: str) -> str:
     return safe or 'document.pdf'
 
 
+def _archived_pdf_link(doc):
+    from services.supabase_storage import get_transaction_document_url
+
+    if doc.signed_file_path and stored_document_pdf_path(doc):
+        try:
+            return get_transaction_document_url(doc.signed_file_path, expires_in=3600)
+        except Exception:
+            logger.exception('Could not retrieve archived PDF for document %s', doc.id)
+    return None
+
+
+def _issued_pdf_link(doc):
+    """Read the existing signing copy without creating a submission."""
+    message = 'The signing copy of this document is unavailable.'
+    try:
+        url = issued_pdf_url(doc)
+    except Exception:
+        logger.exception('Could not retrieve signing copy for document %s', doc.id)
+        return None, (jsonify(success=False, error=message), 502)
+    if not url:
+        return None, (jsonify(success=False, error=message), 404)
+    return url, None
+
+
 # =============================================================================
 # DOCUMENT DOWNLOAD
 # =============================================================================
@@ -43,7 +73,7 @@ def _safe_inline_filename(name: str) -> str:
 @login_required
 @transactions_required
 def view_document_pdf(id, doc_id):
-    """Stream a stored PDF inline for PDF.js (avoids Supabase CORS in the browser)."""
+    """Serve the current PDF to the same-origin PDF.js viewer."""
     from services.supabase_storage import download_document
 
     transaction = _require_tx(id, CAP_VIEW)
@@ -51,29 +81,49 @@ def view_document_pdf(id, doc_id):
         id=doc_id, transaction_id=transaction.id,
     ).first_or_404()
 
-    path = doc.source_file_path or doc.signed_file_path
-    if doc.status == 'signed' and doc.signed_file_path:
-        path = doc.signed_file_path
-    if not path:
+    provider_response = None
+    pdf_bytes = None
+    path = stored_document_pdf_path(doc)
+    if path:
+        try:
+            pdf_bytes = download_document(path)
+        except Exception:
+            logger.exception('Could not read stored PDF for document %s', doc.id)
+    if not pdf_bytes and is_delivered_document(doc):
+        url, error = _issued_pdf_link(doc)
+        if error:
+            return error
+        try:
+            provider_response = requests.get(url, timeout=(5, 30), stream=True)
+            provider_response.raise_for_status()
+            chunks = provider_response.iter_content(chunk_size=64 * 1024)
+            first = next(chunks, b'')
+            if b'%PDF-' not in first[:1024]:
+                provider_response.close()
+                return jsonify(success=False, error='The signing copy of this document is unavailable.'), 502
+            pdf_bytes = chain([first], chunks)
+        except requests.RequestException:
+            if provider_response is not None:
+                provider_response.close()
+            logger.exception('Could not download signing copy for document %s', doc.id)
+            return jsonify(success=False, error='The signing copy of this document is unavailable.'), 502
+    elif not pdf_bytes:
+        if path:
+            return jsonify(success=False, error='The stored PDF is unavailable.'), 502
         abort(404)
 
-    try:
-        pdf_bytes = download_document(path)
-    except Exception:
-        logger.exception(
-            'view_document_pdf failed tx=%s doc=%s path=%s', id, doc_id, path,
-        )
-        abort(502)
-
     filename = _safe_inline_filename(doc.review_filename)
-    return Response(
+    response = Response(
         pdf_bytes,
         mimetype='application/pdf',
         headers={
             'Content-Disposition': f'inline; filename="{filename}"',
-            'Cache-Control': 'private, max-age=300',
+            'Cache-Control': 'private, no-cache',
         },
     )
+    if provider_response is not None:
+        response.call_on_close(provider_response.close)
+    return response
 
 
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/download')
@@ -85,9 +135,6 @@ def download_signed_document(id, doc_id):
     
     Prefers locally stored copy in Supabase, falls back to DocuSeal API.
     """
-    from services.docuseal_service import get_signed_document_urls, DOCUSEAL_MOCK_MODE
-    from services.supabase_storage import get_transaction_document_url
-
     transaction = _require_tx(id, CAP_VIEW)
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
@@ -98,71 +145,52 @@ def download_signed_document(id, doc_id):
             'error': 'Document has not been signed yet'
         }), 400
     
-    try:
-        # Prefer locally stored copy if available
-        if doc.signed_file_path:
-            signed_url = get_transaction_document_url(doc.signed_file_path, expires_in=3600)
-            return jsonify({
-                'success': True,
-                'documents': [{
-                    'name': f'{doc.template_name}_signed.pdf',
-                    'url': signed_url
-                }],
-                'source': 'local',
-                'file_size': doc.signed_file_size,
-                'mock_mode': False
-            })
-        
-        # Fall back to DocuSeal API
-        documents = get_signed_document_urls(doc.docuseal_submission_id)
-        
+    signed_url = _archived_pdf_link(doc)
+    if signed_url:
         return jsonify({
             'success': True,
-            'documents': documents,
-            'source': 'docuseal',
-            'mock_mode': DOCUSEAL_MOCK_MODE
+            'documents': [{'name': f'{doc.template_name}_signed.pdf', 'url': signed_url}],
+            'source': 'local',
+            'file_size': doc.signed_file_size,
+            'mock_mode': False,
         })
-        
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+    url, error = _issued_pdf_link(doc)
+    if error:
+        return error
+    return jsonify({
+        'success': True,
+        'documents': [{'name': doc.review_filename, 'url': url}],
+        'source': 'docuseal',
+        'mock_mode': False,
+    })
 
 
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/view-signed')
 @login_required
 @transactions_required
 def view_stored_signed_document(id, doc_id):
-    """
-    Get a signed URL for viewing the locally stored signed document.
-    
-    Returns a direct URL for embedding/viewing in browser.
-    """
-    from services.supabase_storage import get_transaction_document_url, format_file_size
+    """Return a link to the archived or provider copy of a signed document."""
+    from services.supabase_storage import format_file_size
 
     transaction = _require_tx(id, CAP_VIEW)
-
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
-    
-    if not doc.signed_file_path:
-        return jsonify({
-            'success': False,
-            'error': 'No local copy available. Use download endpoint to fetch from DocuSeal.'
-        }), 404
-    
-    try:
-        # Generate signed URL valid for 1 hour
-        signed_url = get_transaction_document_url(doc.signed_file_path, expires_in=3600)
-        
+
+    signed_url = _archived_pdf_link(doc)
+    if signed_url:
         return jsonify({
             'success': True,
             'url': signed_url,
             'filename': f'{doc.template_name}_signed.pdf',
             'file_size': doc.signed_file_size,
             'file_size_formatted': format_file_size(doc.signed_file_size) if doc.signed_file_size else None,
-            'downloaded_at': doc.signed_file_downloaded_at.isoformat() if doc.signed_file_downloaded_at else None
+            'downloaded_at': doc.signed_file_downloaded_at.isoformat() if doc.signed_file_downloaded_at else None,
         })
-        
-    except Exception as e:
-        return jsonify({'success': False, 'error': str(e)}), 500
+    if not is_delivered_document(doc):
+        return jsonify(success=False, error='No signed copy is available.'), 404
+    url, error = _issued_pdf_link(doc)
+    if error:
+        return error
+    return jsonify(success=True, url=url, filename=doc.review_filename)
 
 
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/view-static')
@@ -346,8 +374,6 @@ def get_all_documents_print_pdf(id):
             }), 404
         
         if uploads:
-            import requests
-
             # The signing provider only renders its own templates. Add the brokerage's
             # uploaded originals to the printable copy without sending them to DocuSeal.
             generated = requests.get(pdf_doc['url'], timeout=30)
@@ -405,23 +431,25 @@ def get_document_print_pdf(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
-    if doc.signed_file_path or doc.source_file_path:
+    if stored_document_pdf_path(doc):
         return jsonify(success=True, url=url_for('transactions.view_document_pdf', id=id, doc_id=doc.id),
                        filename=doc.review_filename)
+    if is_delivered_document(doc):
+        url, error = _issued_pdf_link(doc)
+        if error:
+            return error
+        return jsonify(success=True, url=url, filename=doc.review_filename, document_count=1)
 
-    # A delivered submission is an existing historical artifact. A saved preview is a draft.
-    if not (doc.sent_at or doc.signed_at or doc.status in ('sent', 'partially_signed', 'signed')):
-        from services.documents import DocumentLoader
+    from services.documents import DocumentLoader
+    from services.client_portal_auth import is_origen_brokerage
 
-        from services.client_portal_auth import is_origen_brokerage
-
-        definition = DocumentLoader.get(doc.template_slug)
-        if not uses_template_source(doc) or requires_brokerage_pdf(definition, current_user.organization):
-            return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
-        if doc.docuseal_submission_id:
-            verified_source = definition and doc.docuseal_template_id == str(definition.docuseal_template_id)
-            if doc.status != 'generated' or (not verified_source and not is_origen_brokerage(current_user.organization)):
-                return jsonify(success=False, error='Open a new preview to print this form.'), 409
+    definition = DocumentLoader.get(doc.template_slug)
+    if not uses_template_source(doc) or requires_brokerage_pdf(definition, current_user.organization):
+        return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
+    if doc.docuseal_submission_id:
+        verified_source = definition and doc.docuseal_template_id == str(definition.docuseal_template_id)
+        if doc.status != 'generated' or (not verified_source and not is_origen_brokerage(current_user.organization)):
+            return jsonify(success=False, error='Open a new preview to print this form.'), 409
 
     # Check if document has been filled
     if doc.status == 'pending':
