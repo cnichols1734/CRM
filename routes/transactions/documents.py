@@ -360,7 +360,7 @@ def document_form(id, doc_id):
             template_name,
             transaction=transaction,
             document=doc,
-            config=config,
+            document_config=config,
             preview_info=preview_info,
             display_fields=display_fields,
             can_edit=can_edit_transaction(transaction).allowed
@@ -856,7 +856,8 @@ def upload_static_document(id, doc_id):
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
     replacing_stock = needs_brokerage_pdf(doc, current_user.organization)
-    if not _draft_is_editable(doc) or not (doc.is_placeholder or replacing_stock):
+    may_upload_static = doc.is_placeholder or replacing_stock or doc.document_source == 'static'
+    if not _draft_is_editable(doc) or not may_upload_static:
         return jsonify(success=False, error='Choose an open document slot for this PDF.'), 400
     
     # Check if file was uploaded

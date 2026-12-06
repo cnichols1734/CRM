@@ -339,3 +339,180 @@ class TestTransactionParticipants:
             participant = db.session.get(TransactionParticipant, response.json['participant']['id'])
             assert (participant.organization_id, participant.transaction_id, participant.contact_id, participant.role) == (
                 seed['org_a'], transaction_record, transaction_contact, 'buyer')
+
+
+def test_brokerage_stock_never_enters_a_foreign_draft_packet(app, seed, owner_a_client, transaction_record, monkeypatch):
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from services.documents import DocuSealClient, DocumentLoader
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', True)
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    provider_calls = []
+
+    def provider(*args, **kwargs):
+        provider_calls.append((args, kwargs))
+        return {'id': 80000, 'slug': 'unintended-provider-view'}
+
+    for method in ('create_preview_submission', 'create_submission', 'create_template_from_pdf',
+                   'merge_templates', 'get_submission_documents'):
+        monkeypatch.setattr(DocuSealClient, method, provider)
+
+    with app.app_context():
+        from services.documents.source_policy import TEMPLATE_SOURCE_OWNERS
+
+        origen_sources = {key for key, owner in TEMPLATE_SOURCE_OWNERS.items() if owner == 'origen-realty'}
+        definitions = [d for d in DocumentLoader.get_sorted() if d.docuseal_template_id in origen_sources]
+        assert {d.docuseal_template_id for d in definitions} == origen_sources
+        docs = [TransactionDocument(
+            organization_id=seed['org_a'], transaction_id=transaction_record, template_slug=d.slug,
+            template_name=d.name, status='generated', docuseal_submission_id='500',
+        ) for d in definitions]
+        static_doc = TransactionDocument(organization_id=seed['org_a'], transaction_id=transaction_record,
+                                         template_slug='iabs', template_name='Uploaded disclosure', status='filled',
+                                         document_source='static', source_file_path='synthetic/office.pdf')
+        db.session.add_all([*docs, static_doc])
+        db.session.commit()
+        doc_ids = {doc.template_slug: doc.id for doc in docs}
+
+    base = f'/transactions/{transaction_record}/documents'
+    for doc_id in doc_ids.values():
+        assert owner_a_client.post(f'{base}/{doc_id}/send').status_code == 409
+        assert owner_a_client.get(f'{base}/{doc_id}/print-pdf').status_code == 409
+    for path in (f'{doc_ids["iabs"]}/form', 'fill-all'):
+        response = owner_a_client.get(f'{base}/{path}')
+        assert response.status_code == 200
+        assert 'brokerage’s licensed PDF' in response.get_data(as_text=True)
+        assert b'data-src="https://docuseal.com/s/' not in response.data
+    for method, path in [('get', f'{doc_ids["iabs"]}/preview'), ('get', 'preview-all'), ('post', 'send-all')]:
+        response = getattr(owner_a_client, method)(f'{base}/{path}')
+        assert response.status_code == 302 and response.location.endswith('#listing-documents')
+    assert owner_a_client.get(f'{base}/print-all-pdf').status_code == 409
+    assert provider_calls == []
+    with app.app_context():
+        assert db.session.get(TransactionDocument, doc_ids['iabs']).docuseal_submission_id == '500'
+        assert not TransactionDocument.query.filter_by(transaction_id=transaction_record, status='sent').count()
+
+
+def test_uploaded_replacement_keeps_its_own_pdf_through_preview_print_and_signature(app, seed, owner_a_client, transaction_record, monkeypatch):
+    import io
+    import fitz
+    from services import supabase_storage
+
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((60, 60), 'Synthetic brokerage copy')
+        uploaded_pdf = pdf.tobytes()
+    files = {'synthetic/second.pdf': uploaded_pdf}
+    def store(**kwargs):
+        path = 'synthetic/' + kwargs['original_filename']
+        files[path] = kwargs['file_data']
+        return {'path': path}
+
+    monkeypatch.setattr(supabase_storage, 'upload_external_document', store)
+    monkeypatch.setattr(supabase_storage, 'download_document', files.__getitem__)
+    monkeypatch.setattr('services.intake_service.post_upload_processing', lambda doc: None)
+    with app.app_context():
+        stock = TransactionDocument(organization_id=seed['org_a'], transaction_id=transaction_record,
+                                    template_slug='iabs', template_name='Disclosure', status='generated',
+                                    docuseal_submission_id='500')
+        db.session.add(stock)
+        db.session.commit()
+        stock_id = stock.id
+
+    base = f'/transactions/{transaction_record}/documents'
+    response = owner_a_client.post(f'{base}/{stock_id}/upload-static',
+                                   data={'file': (io.BytesIO(uploaded_pdf), 'office.pdf')})
+    assert response.status_code == 200
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, stock_id)
+        assert (doc.document_source, doc.docuseal_submission_id) == ('static', None)
+    preview = owner_a_client.get(f'{base}/{stock_id}/form', follow_redirects=True)
+    assert preview.mimetype == 'application/pdf' and preview.data == uploaded_pdf
+    for url in (f'{base}/{stock_id}/print-pdf', f'{base}/print-all-pdf'):
+        data = owner_a_client.get(url).get_json()
+        assert data['success'] and owner_a_client.get(data['url']).data == uploaded_pdf
+
+    with app.app_context():
+        db.session.add(TransactionDocument(organization_id=seed['org_a'], transaction_id=transaction_record,
+            template_slug='listing-agreement', template_name='Supplied agreement', status='filled',
+            document_source='external', source_file_path='synthetic/second.pdf',
+            field_placements=[{'type': 'signature', 'role': 'Seller', 'page': 1}]))
+        db.session.add(TransactionParticipant(organization_id=seed['org_a'], transaction_id=transaction_record,
+                       role='seller', is_primary=True, name='Synthetic Seller', email='seller@example.test'))
+        db.session.commit()
+    packet = owner_a_client.get(f'{base}/print-all-pdf').get_json()
+    assert packet['document_count'] == 2
+    with fitz.open(stream=owner_a_client.get(packet['url']).data, filetype='pdf') as merged:
+        assert [p.get_text().strip() for p in merged] == ['Synthetic brokerage copy'] * 2
+
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from services.documents import DocuSealClient
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', True)
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: True)
+    uploaded_template_ids = []
+
+    def merge(template_ids, name, **kwargs):
+        assert template_ids == uploaded_template_ids
+        return DocuSealClient._mock_merged_template(template_ids, name)
+
+    def create_from_upload(pdf_base64, document_name, fields, external_id):
+        from base64 import b64decode
+        assert b64decode(pdf_base64) == uploaded_pdf
+        uploaded_template_ids.append(85000 + len(uploaded_template_ids))
+        return {'id': uploaded_template_ids[-1]}
+
+    monkeypatch.setattr(DocuSealClient, 'merge_templates', merge)
+    monkeypatch.setattr(DocuSealClient, 'create_template_from_pdf', create_from_upload)
+    response = owner_a_client.post(f'{base}/send-all')
+    assert response.status_code == 302 and response.location.endswith(f'/transactions/{transaction_record}')
+    assert len(uploaded_template_ids) == 2
+    with app.app_context():
+        docs = TransactionDocument.query.filter_by(transaction_id=transaction_record).all()
+        assert len(docs) == 2 and {doc.status for doc in docs} == {'sent'}
+        assert all(doc.sent_at and doc.docuseal_submission_id for doc in docs)
+
+
+def test_originating_brokerage_can_preview_and_other_brokerage_can_print_archived_copy(
+        app, seed, owner_a_client, transaction_record, monkeypatch):
+    from models import Organization
+    from services.documents import DocuSealClient
+
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    monkeypatch.setattr(DocuSealClient, 'create_preview_submission', lambda template_id, submitters:
+                        {'id': 777, 'slug': 'synthetic-permitted'} if template_id == 2508644 else {})
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', lambda submission_id:
+                        [{'url': 'https://example.test/historical-signed.pdf'}] if submission_id == 928 else [])
+    with app.app_context():
+        office = db.session.get(Organization, seed['org_a'])
+        prior_slug = office.slug
+        office.slug = 'origen-realty'
+        doc = TransactionDocument(organization_id=office.id, transaction_id=transaction_record,
+                                  template_slug='iabs', template_name='Disclosure', status='filled')
+        db.session.add(doc)
+        db.session.commit()
+        doc_id = doc.id
+    base = f'/transactions/{transaction_record}/documents/{doc_id}'
+    try:
+        response = owner_a_client.get(f'{base}/form')
+        assert b'data-src="https://docuseal.com/s/synthetic-permitted"' in response.data
+    finally:
+        with app.app_context():
+            db.session.get(Organization, seed['org_a']).slug = prior_slug
+            doc = db.session.get(TransactionDocument, doc_id)
+            doc.status, doc.docuseal_submission_id = 'signed', '928'
+            db.session.commit()
+    assert owner_a_client.get(f'{base}/print-pdf').get_json()['url'] == 'https://example.test/historical-signed.pdf'
+    assert owner_a_client.post(f'{base}/upload-static').status_code == 400
+
+
+def test_changed_provider_source_requires_fresh_ownership_review(monkeypatch):
+    from services.documents.source_policy import TEMPLATE_SOURCE_OWNERS, requires_brokerage_pdf
+
+    definition = SimpleNamespace(docuseal_template_id=80000001)
+    office = SimpleNamespace(slug='example-realty')
+    other = SimpleNamespace(slug='other-realty')
+    assert requires_brokerage_pdf(definition, office)
+    monkeypatch.setitem(TEMPLATE_SOURCE_OWNERS, definition.docuseal_template_id, office.slug)
+    assert not requires_brokerage_pdf(definition, office)
+    assert requires_brokerage_pdf(definition, other)

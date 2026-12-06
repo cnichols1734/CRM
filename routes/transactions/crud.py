@@ -501,6 +501,10 @@ def view_transaction(id):
     documents = TransactionDocument.query.filter_by(
         transaction_id=id
     ).order_by(TransactionDocument.created_at).all()
+    from services.documents.source_policy import needs_brokerage_pdf
+    brokerage_pdf_required_ids = {
+        doc.id for doc in documents if needs_brokerage_pdf(doc, current_user.organization)
+    }
     listing_documents = documents
     
     # Get files from all contacts associated with this transaction
@@ -1103,6 +1107,7 @@ def view_transaction(id):
         client_invite_by_id=client_invite_by_id,
         documents=documents,
         listing_documents=listing_documents,
+        brokerage_pdf_required_ids=brokerage_pdf_required_ids,
         document_packages=document_packages,
         contact_files=contact_files,
         listing_info=listing_info,

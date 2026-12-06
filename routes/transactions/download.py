@@ -7,9 +7,10 @@ import logging
 import re
 from datetime import datetime
 
-from flask import Response, abort, jsonify
+from flask import Response, abort, jsonify, request, url_for
 from flask_login import login_required, current_user
 from models import db, TransactionDocument
+from services.documents.source_policy import UPLOAD_GUIDANCE, packet_sources, requires_brokerage_pdf, uses_template_source
 from services.transaction_auth import CAP_VIEW, get_transaction_for_user
 from . import transactions_bp
 from .decorators import transactions_required
@@ -51,6 +52,8 @@ def view_document_pdf(id, doc_id):
     ).first_or_404()
 
     path = doc.source_file_path or doc.signed_file_path
+    if doc.status == 'signed' and doc.signed_file_path:
+        path = doc.signed_file_path
     if not path:
         abort(404)
 
@@ -218,28 +221,31 @@ def get_all_documents_print_pdf(id):
 
     transaction = _require_tx(id, CAP_VIEW)
 
-    # Check if in mock mode
-    if DocuSealClient.is_mock_mode():
-        return jsonify({
-            'success': False,
-            'error': 'PDF printing not available in test mode. Deploy to production to test.'
-        }), 400
-    
-    # Get all document slugs from new system
-    all_definitions = DocumentLoader.get_sorted()
-    all_valid_slugs = [d.slug for d in all_definitions]
-    
-    documents = transaction.documents.filter(
-        TransactionDocument.template_slug.in_(all_valid_slugs),
-        TransactionDocument.status.in_(['filled', 'draft', 'generated'])
-    ).order_by(TransactionDocument.created_at).all()
-    
+    documents, external, static = packet_sources(transaction)
+    uploads = external + static
+    if any(requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)
+           for doc in documents):
+        return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
+    if any(not doc.source_file_path for doc in uploads):
+        return jsonify(success=False, error='Upload the missing PDF in Documents before printing this packet.'), 409
+
+    if uploads and request.args.get('download') != '1':
+        if not documents and len(uploads) == 1:
+            pdf_url = url_for('transactions.view_document_pdf', id=id, doc_id=uploads[0].id)
+        else:
+            pdf_url = url_for('transactions.get_all_documents_print_pdf', id=id, download=1)
+        return jsonify(success=True, url=pdf_url, document_count=len(documents) + len(uploads),
+                       filename=f'{transaction.street_address}_Documents.pdf', page_count='combined')
+
+    if not documents and uploads:
+        return _print_uploads(uploads)
+
     if not documents:
-        return jsonify({
-            'success': False,
-            'error': 'No filled documents found to print.'
-        }), 404
-    
+        return jsonify(success=False, error='No filled documents found to print.'), 404
+
+    if DocuSealClient.is_mock_mode():
+        return jsonify(success=False, error='PDF printing is unavailable in test mode.'), 400
+
     try:
         # Step 1: Collect all template IDs and resolve fields for each document
         template_ids = []
@@ -429,11 +435,20 @@ def get_all_documents_print_pdf(id):
                 'error': 'Could not extract PDF URL from response.'
             }), 404
         
+        if uploads:
+            import requests
+
+            # The signing provider only renders its own templates. Add the brokerage's
+            # uploaded originals to the printable copy without sending them to DocuSeal.
+            generated = requests.get(pdf_doc['url'], timeout=30)
+            generated.raise_for_status()
+            return _print_uploads(uploads, generated.content)
+
         return jsonify({
             'success': True,
             'url': pdf_doc.get('url'),
             'filename': f'{transaction.street_address.replace(" ", "_")}_All_Documents.pdf',
-            'document_count': len(documents),
+            'document_count': len(documents) + len(uploads),
             'page_count': 'combined'
         })
         
@@ -442,6 +457,24 @@ def get_all_documents_print_pdf(id):
         import traceback
         traceback.print_exc()
         return jsonify({'success': False, 'error': str(e)}), 500
+
+
+def _print_uploads(uploads, generated=None):
+    import fitz
+    from services.supabase_storage import download_document
+
+    try:
+        with fitz.open() as merged:
+            if generated is not None:
+                with fitz.open(stream=generated, filetype='pdf') as source:
+                    merged.insert_pdf(source)
+            for doc in uploads:
+                with fitz.open(stream=download_document(doc.source_file_path), filetype='pdf') as source:
+                    merged.insert_pdf(source)
+            return Response(merged.tobytes(), mimetype='application/pdf', headers={'Cache-Control': 'private, no-store'})
+    except Exception:
+        logger.exception('Could not print uploaded documents')
+        abort(502)
 
 
 @transactions_bp.route('/<int:id>/documents/<int:doc_id>/print-pdf')
@@ -462,6 +495,23 @@ def get_document_print_pdf(id, doc_id):
 
     doc = TransactionDocument.query.filter_by(id=doc_id, transaction_id=transaction.id).first_or_404()
     
+    if doc.signed_file_path or doc.source_file_path:
+        return jsonify(success=True, url=url_for('transactions.view_document_pdf', id=id, doc_id=doc.id),
+                       filename=doc.review_filename)
+
+    # A delivered submission is an existing historical artifact. A saved preview is a draft.
+    if not (doc.sent_at or doc.signed_at or doc.status in ('sent', 'partially_signed', 'signed')):
+        from services.documents import DocumentLoader
+
+        from services.client_portal_auth import is_origen_brokerage
+
+        definition = DocumentLoader.get(doc.template_slug)
+        if not uses_template_source(doc) or requires_brokerage_pdf(definition, current_user.organization):
+            return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
+        if (doc.docuseal_submission_id and not is_origen_brokerage(current_user.organization)
+                and (not definition or doc.docuseal_template_id != str(definition.docuseal_template_id))):
+            return jsonify(success=False, error='Open a new preview to print this form.'), 409
+
     # Check if document has been filled
     if doc.status == 'pending':
         return jsonify({

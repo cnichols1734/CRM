@@ -813,9 +813,9 @@
                                             <div class="my-1 border-t border-slate-100"></div>
                                             {% endif %}
 
-                                            {% if doc.is_placeholder and doc.status == 'pending' %}
+                                            {% if (doc.is_placeholder and doc.status == 'pending') or doc.id in brokerage_pdf_required_ids %}
                                             <div class="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-                                                Placeholder - Add Content
+                                                {{ 'Brokerage PDF needed' if doc.id in brokerage_pdf_required_ids else 'Add a document' }}
                                             </div>
                                             <button onclick='showUploadStaticModal({{ doc.id }}, {{ doc.template_name|tojson }})' type="button"
                                                     class="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
@@ -858,6 +858,7 @@
                                                 <i class="fas fa-edit w-4 text-slate-400"></i>
                                                 <span>Edit Form</span>
                                             </a>
+                                            {% if doc.id not in brokerage_pdf_required_ids %}
                                             <a href="{{ url_for('transactions.document_preview', id=transaction.id, doc_id=doc.id) }}"
                                                class="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
                                                 <i class="fas fa-eye w-4 text-slate-400"></i>
@@ -873,6 +874,7 @@
                                                 <i class="fas fa-paper-plane w-4 text-slate-400"></i>
                                                 <span>Send for E-Signature</span>
                                             </button>
+                                            {% endif %}
                                             <button onclick='showUploadScanModal({{ doc.id }}, {{ doc.template_name|tojson }})' type="button"
                                                     class="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
                                                 <i class="fas fa-upload w-4 text-slate-400"></i>

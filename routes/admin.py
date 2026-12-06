@@ -2,7 +2,7 @@ from flask import Blueprint, render_template, request, jsonify, flash, redirect,
 from flask_login import login_required, current_user
 from models import db, AgentResource, PersonalResource
 from functools import wraps
-from services.tenant_service import org_query
+from services.tenant_service import org_query, platform_admin_required
 from services.docuseal_service import (
     DOCUMENT_FORMS, 
     MAPPINGS_DIR,
@@ -53,7 +53,7 @@ def legacy_group_mutations(group_id=None):
 
 @admin_bp.route('/admin/document-mapping')
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapping_list():
     """Landing page showing all available document forms to map."""
     documents = []
@@ -74,7 +74,7 @@ def document_mapping_list():
 
 @admin_bp.route('/admin/document-mapping/<slug>')
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapping_edit(slug):
     """Mapping UI for a specific document form."""
     if slug not in DOCUMENT_FORMS:
@@ -126,7 +126,7 @@ def document_mapping_edit(slug):
 
 @admin_bp.route('/admin/document-mapping/<slug>/save', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapping_save(slug):
     """Save field mappings to YAML file."""
     if slug not in DOCUMENT_FORMS:
@@ -148,7 +148,7 @@ def document_mapping_save(slug):
 
 @admin_bp.route('/admin/document-mapping/fetch-template', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def fetch_docuseal_template():
     """Fetch template fields from DocuSeal API."""
     data = request.get_json()
@@ -209,7 +209,7 @@ def fetch_docuseal_template():
 
 @admin_bp.route('/admin/document-mapping/<slug>/save-full', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapping_save_full(slug):
     """Save complete mapping data to YAML file (supports all mapping types)."""
     if slug not in DOCUMENT_FORMS:
@@ -235,7 +235,7 @@ def document_mapping_save_full(slug):
 
 @admin_bp.route('/admin/document-mapper-v2')
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapper_v2_list():
     """Landing page for Document Mapper v2 - shows all available documents."""
     from services.documents import DocumentLoader
@@ -269,7 +269,7 @@ def document_mapper_v2_list():
 
 @admin_bp.route('/admin/document-mapper-v2/<slug>')
 @login_required
-@admin_required
+@platform_admin_required
 def document_mapper_v2_edit(slug):
     """Document Mapper v2 UI for a specific document."""
     if slug not in DOCUMENT_FORMS:
@@ -345,7 +345,7 @@ def document_mapper_v2_edit(slug):
 
 @admin_bp.route('/api/mapper/auto-map', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def api_mapper_auto_map():
     """Run auto-mapping algorithm between HTML and DocuSeal fields."""
     data = request.get_json()
@@ -362,7 +362,7 @@ def api_mapper_auto_map():
 
 @admin_bp.route('/api/mapper/generate-yaml', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def api_mapper_generate_yaml():
     """Generate YAML from mapping configuration."""
     data = request.get_json()
@@ -387,7 +387,7 @@ def api_mapper_generate_yaml():
 
 @admin_bp.route('/api/mapper/save', methods=['POST'])
 @login_required
-@admin_required
+@platform_admin_required
 def api_mapper_save():
     """Save generated YAML to documents/ folder."""
     data = request.get_json()

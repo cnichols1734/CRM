@@ -194,7 +194,7 @@
                 <div class="flex items-center gap-3">
                     <span class="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">
                         <i class="fas fa-check-circle mr-1.5"></i>
-                        Ready for Signing
+                        {{ 'Brokerage PDF needed' if preview_info.upload_required else 'Ready for Signing' }}
                     </span>
                 </div>
             </div>
@@ -207,8 +207,12 @@
             <div class="flex items-center gap-3 text-blue-800">
                 <i class="fas fa-info-circle text-blue-500"></i>
                 <p class="text-sm">
+                    {% if preview_info.upload_required %}
+                    {{ preview_info.error }}
+                    {% else %}
                     <strong>Preview Mode:</strong>
                     Property address has been pre-filled. Print for physical signature, or continue to send for e-signature.
+                    {% endif %}
                     {% if preview_info.mock_mode %}
                     <span class="ml-2 px-2 py-0.5 text-xs bg-amber-100 text-amber-700 rounded-full">Test Mode</span>
                     {% endif %}
@@ -224,7 +228,7 @@
             <div class="bg-gradient-to-r from-blue-500 to-blue-600 px-6 py-4">
                 <div class="flex items-center gap-4">
                     <div class="w-12 h-12 rounded-xl bg-white/20 flex items-center justify-center">
-                        <i class="fas {{ config.icon if config else 'fa-file-alt' }} text-2xl text-white"></i>
+                        <i class="fas {{ document_config.icon if document_config else 'fa-file-alt' }} text-2xl text-white"></i>
                     </div>
                     <div>
                         <h2 class="font-semibold text-white text-lg">{{ document.template_name }}</h2>
@@ -309,7 +313,7 @@
                         <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-red-100 flex items-center justify-center">
                             <i class="fas fa-exclamation-triangle text-red-600 text-2xl"></i>
                         </div>
-                        <h3 class="font-semibold text-red-700 mb-2">Preview Error</h3>
+                        <h3 class="font-semibold text-red-700 mb-2">{{ 'Brokerage PDF needed' if preview_info.upload_required else 'Preview Error' }}</h3>
                         <p class="text-red-600 text-sm max-w-md">{{ preview_info.error }}</p>
                     </div>
                 </div>
@@ -339,6 +343,9 @@
         Close
     </a>
     <div class="w-px h-8 bg-slate-200"></div>
+    {% if preview_info.upload_required %}
+    <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='listing-documents') }}" class="crm-btn crm-btn-primary">Open Documents</a>
+    {% else %}
     <button onclick="printDocument()"
         class="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-2 transition-colors">
         <i class="fas fa-print text-slate-500"></i>
@@ -350,6 +357,7 @@
         <i class="fas fa-paper-plane"></i>
         Continue to Send
     </a>
+    {% endif %}
 </div>
 
 <!-- Loading Overlay -->

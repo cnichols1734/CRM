@@ -11,6 +11,7 @@ from flask_login import login_required
 from config import Config
 from models import db, Transaction, TransactionDocument, DocumentSignature
 from services import audit_service
+from services.tenant_service import platform_admin_required
 from . import transactions_bp
 from .decorators import transactions_required
 from .helpers import download_and_store_signed_document
@@ -25,6 +26,7 @@ logger = logging.getLogger(__name__)
 @transactions_bp.route('/admin/docuseal/template/<int:template_id>')
 @login_required
 @transactions_required
+@platform_admin_required
 def view_docuseal_template(template_id):
     """
     Admin endpoint to view DocuSeal template fields.
@@ -74,6 +76,7 @@ def view_docuseal_template(template_id):
 @transactions_bp.route('/admin/docuseal/status')
 @login_required
 @transactions_required
+@platform_admin_required
 def docuseal_status():
     """Check DocuSeal configuration status."""
     from services.docuseal_service import (
