@@ -47,10 +47,11 @@ def preview_all_documents(id):
         flash('No documents ready for preview. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
     
-    if any(requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)
-           for doc in template_documents):
+    blocked_doc = next((doc for doc in template_documents
+                        if requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)), None)
+    if blocked_doc:
         flash(UPLOAD_GUIDANCE, 'warning')
-        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
 
     # Get participants for signer selection
     participants = transaction.participants.all()
@@ -280,10 +281,11 @@ def send_all_for_signature(id):
         flash('No documents ready to send. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
     
-    if any(requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)
-           for doc in template_documents):
+    blocked_doc = next((doc for doc in template_documents
+                        if requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)), None)
+    if blocked_doc:
         flash(UPLOAD_GUIDANCE, 'warning')
-        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
 
     if any(not doc.source_file_path for doc in external_documents + static_documents):
         flash('Upload the missing PDF in Documents before sending this packet.', 'warning')
@@ -604,7 +606,7 @@ def document_preview(id, doc_id):
     
     if requires_brokerage_pdf(definition, current_user.organization):
         flash(UPLOAD_GUIDANCE, 'warning')
-        return redirect(url_for('transactions.view_transaction', id=id, _anchor='listing-documents'))
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{doc.id}'))
 
     # Check if template is configured in DocuSeal
     if not definition.docuseal_template_id and not DocuSealClient.is_mock_mode():

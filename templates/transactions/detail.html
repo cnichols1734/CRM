@@ -588,6 +588,38 @@
                 </section>
                 {% endif %}
 
+                {% if brokerage_pdf_required_ids %}
+                <section id="brokerage-pdfs" class="crm-surface scroll-mt-28" aria-labelledby="brokerage-pdfs-title">
+                    <div class="crm-surface-header">
+                        <h2 id="brokerage-pdfs-title" class="crm-document-package__title">Brokerage PDFs needed</h2>
+                    </div>
+                    <ul class="crm-document-package__list" role="list">
+                        {% for doc in documents if doc.id in brokerage_pdf_required_ids %}
+                        <li id="brokerage-pdf-{{ doc.id }}" class="crm-document-row scroll-mt-28">
+                            <div class="crm-document-row__main">
+                                <span class="text-sm font-semibold">{{ doc.template_name }}</span>
+                                {% if can_upload_brokerage_pdf %}
+                                <div class="crm-document-row__buttons">
+                                    <button type="button" class="crm-btn crm-btn-secondary crm-btn-sm min-h-11"
+                                            onclick='showUploadStaticModal({{ doc.id }}, {{ doc.template_name|tojson }})'>Upload reference PDF</button>
+                                    {% if org_has_feature('DOCUMENT_GENERATION') %}
+                                    <button type="button" class="crm-btn crm-btn-accent-soft crm-btn-sm min-h-11"
+                                            onclick='showUploadForSignatureModal({{ doc.id }}, {{ doc.template_name|tojson }})'>Prepare PDF for signature</button>
+                                    {% else %}
+                                    <button type="button" class="crm-btn crm-btn-accent-soft crm-btn-sm min-h-11"
+                                            onclick='showFulfillPlaceholderModal({{ doc.id }}, {{ doc.template_name|tojson }})'>Upload signed PDF</button>
+                                    {% endif %}
+                                </div>
+                                {% else %}
+                                <span class="text-sm" style="color: var(--ink-3);">Ask an editor on this transaction to upload the brokerage’s PDF.</span>
+                                {% endif %}
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </section>
+                {% endif %}
+
                 {# Packages are canonical for seller/buyer; avoid empty pointer cards. #}
                 {% if packages_as_source %}
                 {% if transaction.transaction_type.name == 'seller' %}
@@ -813,9 +845,9 @@
                                             <div class="my-1 border-t border-slate-100"></div>
                                             {% endif %}
 
-                                            {% if (doc.is_placeholder and doc.status == 'pending') or doc.id in brokerage_pdf_required_ids %}
+                                            {% if doc.is_placeholder and doc.status == 'pending' %}
                                             <div class="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-700">
-                                                {{ 'Brokerage PDF needed' if doc.id in brokerage_pdf_required_ids else 'Add a document' }}
+                                                Add a document
                                             </div>
                                             <button onclick='showUploadStaticModal({{ doc.id }}, {{ doc.template_name|tojson }})' type="button"
                                                     class="flex w-full items-center gap-2 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">

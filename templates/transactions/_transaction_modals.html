@@ -484,6 +484,9 @@
     </div>
 </div>
 
+{% endif %}
+
+{% if document_workflow_mode != 'placeholder_upload_only' or can_upload_brokerage_pdf %}
 {# ----- Upload static document modal ----- #}
 <div id="uploadStaticModal" class="fixed inset-0 z-50 hidden">
     <div class="absolute inset-0 bg-slate-900/50" onclick="closeUploadStaticModal()"></div>

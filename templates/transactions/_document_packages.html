@@ -99,7 +99,9 @@
                 {% set has_own_document = row.document_id and row.doc_url and not row.detected_in_package %}
                 <div class="crm-document-row__actions">
                     <div class="crm-document-row__buttons">
-                        {% if state == 'not_applicable' %}
+                        {% if row.document_id in brokerage_pdf_required_ids|default([]) and not row.detected_in_package %}
+                        <a href="#brokerage-pdf-{{ row.document_id }}" class="crm-btn crm-btn-accent-soft crm-btn-sm min-h-11">Choose brokerage PDF</a>
+                        {% elif state == 'not_applicable' %}
                         <span class="text-xs" style="color: var(--ink-4);">—</span>
                         {% elif state == 'detected_in_package' and row.review_url %}
                         <a href="{{ row.review_url }}" class="crm-btn crm-btn-secondary crm-btn-sm min-h-11">Open parent PDF</a>

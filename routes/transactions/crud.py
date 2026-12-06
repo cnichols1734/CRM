@@ -469,7 +469,7 @@ def create_transaction():
 @transactions_required
 def view_transaction(id):
     """View a single transaction."""
-    from services.transaction_auth import can_view_transaction
+    from services.transaction_auth import can_edit_transaction, can_view_transaction
 
     # Load transaction with transaction_type - SCOPED TO ORGANIZATION
     transaction = Transaction.query.options(
@@ -1108,6 +1108,7 @@ def view_transaction(id):
         documents=documents,
         listing_documents=listing_documents,
         brokerage_pdf_required_ids=brokerage_pdf_required_ids,
+        can_upload_brokerage_pdf=bool(brokerage_pdf_required_ids) and can_edit_transaction(transaction, current_user).allowed,
         document_packages=document_packages,
         contact_files=contact_files,
         listing_info=listing_info,

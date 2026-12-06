@@ -390,7 +390,8 @@ def test_brokerage_stock_never_enters_a_foreign_draft_packet(app, seed, owner_a_
         assert b'data-src="https://docuseal.com/s/' not in response.data
     for method, path in [('get', f'{doc_ids["iabs"]}/preview'), ('get', 'preview-all'), ('post', 'send-all')]:
         response = getattr(owner_a_client, method)(f'{base}/{path}')
-        assert response.status_code == 302 and response.location.endswith('#listing-documents')
+        assert response.status_code == 302 and '#brokerage-pdf-' in response.location
+        assert int(response.location.split('#brokerage-pdf-')[1]) in doc_ids.values()
     assert owner_a_client.get(f'{base}/print-all-pdf').status_code == 409
     assert provider_calls == []
     with app.app_context():
@@ -588,3 +589,53 @@ def test_merged_packet_keeps_saved_brokerage_fields_and_manual_signatures(
         auto_completed = {role for role, data in by_role.items() if data.get('completed')}
         expected_auto = {'System', 'Agent'} if broker_role == 'Broker' else {'System'}
         assert auto_completed == (expected_auto if sending else set())
+
+
+@pytest.mark.parametrize('side', ['buyer', 'seller'])
+def test_workspace_can_replace_the_specific_unsigned_brokerage_pdf(
+        app, seed, owner_a_client, transaction_record, monkeypatch, side):
+    from io import BytesIO
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from models import TransactionType
+
+    with app.app_context():
+        tx = db.session.get(Transaction, transaction_record)
+        tx.transaction_type_id = TransactionType.query.filter_by(organization_id=tx.organization_id,
+                                                                  name=side).one().id
+        doc = TransactionDocument(organization_id=tx.organization_id, transaction_id=tx.id, template_slug='iabs',
+                                  template_name='Agency disclosure', status='generated')
+        signed = TransactionDocument(organization_id=tx.organization_id, transaction_id=tx.id, template_slug='iabs',
+                                     template_name='Historical signed disclosure', status='signed',
+                                     signed_file_path='synthetic/historical.pdf')
+        db.session.add_all([doc, signed])
+        db.session.commit()
+        doc_id, signed_id = doc.id, signed.id
+
+    path = f'/transactions/{transaction_record}'
+    doc_path = f'{path}/documents/{doc_id}'
+    anchor = f'brokerage-pdf-{doc_id}'
+    detail = owner_a_client.get(path).get_data(as_text=True)
+    assert 'id="transaction-document-hub"' in detail
+    assert f'id="{anchor}"' in detail and f'id="brokerage-pdf-{signed_id}"' not in detail
+    assert f'showUploadForSignatureModal({doc_id},' not in detail
+    assert f'showFulfillPlaceholderModal({doc_id},' in detail
+    assert f'{path}#{anchor}' in owner_a_client.get(doc_path+'/form').get_data(as_text=True)
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', True)
+    detail = owner_a_client.get(path).get_data(as_text=True)
+    assert detail.count('id="uploadStaticModal"') == detail.count('id="uploadForSignatureModal"') == 1
+    assert detail.count(f'showUploadStaticModal({doc_id},') == 1
+    assert detail.count(f'showUploadForSignatureModal({doc_id},') == 1
+    assert f'showUploadForSignatureModal({signed_id},' not in detail
+    assert owner_a_client.get(doc_path+'/preview').location.endswith('#'+anchor)
+    monkeypatch.setattr('services.supabase_storage.upload_external_document',
+                        lambda **kwargs: {'path':'synthetic/office-supplied.pdf'})
+    monkeypatch.setattr('services.intake_service.post_upload_processing', lambda doc: None)
+    uploaded = owner_a_client.post(doc_path+'/upload-for-signature',
+                                  data={'file': (BytesIO(b'%PDF-synthetic'), 'agency-form.pdf')})
+    assert uploaded.status_code == 200 and uploaded.json['redirect_url'] == doc_path+'/editor'
+    with app.app_context():
+        updated = db.session.get(TransactionDocument, doc_id)
+        assert (updated.document_source, updated.source_file_path, updated.status) == (
+            'external', 'synthetic/office-supplied.pdf', 'pending')
+        assert db.session.get(TransactionDocument, signed_id).signed_file_path == 'synthetic/historical.pdf'
