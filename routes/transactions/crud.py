@@ -1092,8 +1092,11 @@ def view_transaction(id):
             reverse=True,
         )
 
+    from services.home_facts.responses import home_facts_available
+
     return render_template(
         'transactions/detail.html',
+        home_facts_available=home_facts_available(transaction),
         transaction=transaction,
         participants=participants,
         client_invite_participants=client_invite_participants,

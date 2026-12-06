@@ -13,6 +13,32 @@
 </span>
 {%- endmacro %}
 
+{% macro workspace_brand(user, size_class, width, height) -%}
+{% if user.is_authenticated and user.organization %}
+    {% set org = user.organization %}
+    {% set can_edit = user.org_role in ('owner', 'admin') %}
+    {% set identity %}
+        {% if org.logo_url %}
+        <img class="crm-workspace-brand__logo" src="{{ org.logo_url }}" alt="" referrerpolicy="no-referrer">
+        {% endif %}
+        <span class="crm-workspace-brand__text">
+            <span class="crm-workspace-brand__name">{{ org.name }}</span>
+            {% if can_edit and not org.logo_url %}<span class="crm-workspace-brand__action">Add logo</span>{% endif %}
+        </span>
+    {% endset %}
+    {% if can_edit %}
+    <a href="{{ url_for('org.settings', _anchor='brokerage-logo') }}" class="crm-workspace-brand"
+       aria-label="{{ org.name }}: {{ 'Change brokerage logo' if org.logo_url else 'Add brokerage logo' }}">
+        {{ identity }}
+    </a>
+    {% else %}
+    <span class="crm-workspace-brand">{{ identity }}</span>
+    {% endif %}
+{% else %}
+    {{ brand_logo(size_class=size_class, width=width, height=height) }}
+{% endif %}
+{%- endmacro %}
+
 {% macro page_header(title, description='', eyebrow='') -%}
 <div class="crm-page-header">
     <div class="crm-page-header__copy t-stagger">

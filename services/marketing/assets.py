@@ -223,3 +223,11 @@ def upload(
         'Image storage is not configured. Set SUPABASE_URL and SUPABASE_KEY, '
         'and create a public bucket named marketing-assets.'
     )
+
+
+def discard_unpublished(asset: dict) -> None:
+    """Remove a newly uploaded image when saving its owning record fails."""
+    if asset['storage'] == 'local':
+        os.remove(os.path.join(_local_root(), asset['path']))
+    else:
+        get_supabase_client().storage.from_(BUCKET).remove([asset['path']])

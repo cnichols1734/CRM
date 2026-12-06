@@ -1,6 +1,6 @@
 /**
  * B.O.B. AI Chat Panel - Breeze-style slide-in assistant
- * Business Optimization Buddy for Origen Realty CRM
+ * Business Optimization Buddy for AgentFlow CRM
  */
 
 /**

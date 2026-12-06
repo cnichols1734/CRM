@@ -1,5 +1,5 @@
 <!-- templates/base.html -->
-{% from "components/ui.html" import brand_logo %}
+{% from "components/ui.html" import workspace_brand %}
 <!DOCTYPE html>
 <html lang="en" data-theme="dark">
 
@@ -226,6 +226,25 @@
         .crm-header-logo {
             flex-shrink: 0;
         }
+        .crm-workspace-brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .65rem;
+            max-width: min(18rem, 38vw);
+            min-height: 44px;
+            color: var(--ink);
+        }
+        .crm-workspace-brand__logo { max-height: 2rem; max-width: 40%; object-fit: contain; }
+        .crm-workspace-brand__text { display: grid; min-width: 0; }
+        .crm-workspace-brand__name {
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+            font-size: .9375rem;
+            font-weight: 650;
+        }
+        .crm-workspace-brand__action { font-size: .75rem; color: var(--accent-ink); }
+        .crm-workspace-brand:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
         /* Theme-aware stacked wordmark — modest height for the 56px topbar. */
         .crm-brand-logo-wrap {
             --crm-brand-logo-h: 2rem;
@@ -2378,7 +2397,7 @@
     <!-- Top Header - Hidden on Mobile -->
     <header class="crm-topbar text-white h-14 items-center justify-between hidden md:flex">
         <div class="crm-header-logo pl-4 pr-6 flex items-center h-full">
-            {{ brand_logo(size_class='crm-brand-logo-wrap--h8', width=171, height=32) }}
+            {{ workspace_brand(current_user, 'crm-brand-logo-wrap--h8', 171, 32) }}
         </div>
         {% if current_user.is_authenticated %}
         <div class="flex items-center gap-2 pr-4">
@@ -2466,7 +2485,7 @@
                 <i class="fas fa-bars text-xl"></i>
             </button>
             {% endif %}
-            {{ brand_logo(size_class='crm-brand-logo-wrap--h7', width=149, height=28) }}
+            {{ workspace_brand(current_user, 'crm-brand-logo-wrap--h7', 149, 28) }}
         </div>
         <div class="flex items-center space-x-3">
             {% if current_user.is_authenticated %}

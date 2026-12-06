@@ -34,6 +34,10 @@ def normalize_brand_accent(value):
     return raw.lower()
 
 
+def is_origen_brokerage(org):
+    return getattr(org, 'slug', None) == 'origen-realty'
+
+
 def org_branding(org):
     """Brokerage app branding, with the Origen email identity as its default."""
     if org is None:
@@ -45,7 +49,7 @@ def org_branding(org):
         }
     from config import Config
 
-    is_origen = org.slug == 'origen-realty'
+    is_origen = is_origen_brokerage(org)
     own_logo = (org.logo_url or '').strip()
     use_origen_assets = is_origen and not own_logo
     accent = (getattr(org, 'brand_accent', None) or '').strip().lower()

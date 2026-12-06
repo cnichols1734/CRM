@@ -6,6 +6,9 @@ Settings, member management, deletion/suspension.
 
 from flask import Blueprint, render_template, redirect, url_for, flash, request, abort, jsonify
 from flask_login import login_required, current_user, logout_user
+from flask_wtf.csrf import generate_csrf, validate_csrf
+from wtforms.validators import ValidationError
+from werkzeug.exceptions import RequestEntityTooLarge
 from datetime import datetime, timedelta
 from models import db, User, Organization, OrganizationInvite, ActionPlan
 from services.tenant_service import (
@@ -30,10 +33,43 @@ def settings():
     return render_template(
         'organization/settings.html',
         org=org,
+        logo_csrf=generate_csrf(),
         mcp_enabled=org_has_feature('MCP_CONNECTOR', org),
         client_app_branding=org_has_feature('TRANSACTIONS', org),
         app_agents=User.query.filter_by(organization_id=org.id).order_by(User.first_name).all(),
     )
+
+
+def _validate_logo_csrf():
+    try:
+        validate_csrf(request.form.get('csrf_token'))
+    except ValidationError:
+        abort(400, 'Reload Organization Settings and try again.')
+
+
+@org_bp.route('/settings/logo', methods=['POST'])
+@login_required
+@org_admin_required
+def update_logo():
+    from services.organization_logos import LogoError, hosted_logo_url, limit_logo_request, update_logo as save_logo
+    limit_logo_request()
+    try:
+        _validate_logo_csrf()
+        action = request.form.get('action')
+        if action == 'upload':
+            save_logo(current_user.organization, upload=True)
+        elif action == 'link':
+            save_logo(current_user.organization, url=hosted_logo_url(request.form.get('logo_url', '')))
+        elif action == 'remove':
+            save_logo(current_user.organization)
+        else:
+            abort(400)
+        flash('Brokerage logo removed.' if action == 'remove' else 'Brokerage logo updated.', 'success')
+    except RequestEntityTooLarge:
+        flash('Choose a logo of 5 MB or less.', 'error')
+    except LogoError as exc:
+        flash(str(exc), 'error')
+    return redirect(url_for('org.settings', _anchor='brokerage-logo'))
 
 
 @org_bp.route('/settings/update', methods=['POST'])
@@ -43,16 +79,20 @@ def update_settings():
     """Update organization settings (owner only)."""
     org = current_user.organization
     
-    # Only allow updating name and logo
     new_name = request.form.get('name', '').strip()
     if new_name and len(new_name) >= 2:
         org.name = new_name
     
     logo_url = request.form.get('logo_url', '').strip()
-    if logo_url:
-        org.logo_url = logo_url
-    elif request.form.get('remove_logo'):
-        org.logo_url = None
+    # Accept explicit edits from the original URL-based settings form.
+    if (logo_url and logo_url != org.logo_url) or request.form.get('remove_logo'):
+        from services.organization_logos import LogoError, hosted_logo_url
+        _validate_logo_csrf()
+        try:
+            org.logo_url = hosted_logo_url(logo_url) if logo_url else None
+        except LogoError as exc:
+            flash(str(exc), 'error')
+            return redirect(url_for('org.settings'))
 
     from feature_flags import org_has_feature
     from services.client_portal_auth import normalize_brand_accent

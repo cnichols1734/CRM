@@ -133,6 +133,7 @@ def load_user_from_jwt(token, now=None):
 
 
 def serialize_user(user):
+    from services.organization_logos import can_manage_logo
     from services.profile_photos import avatar_url
     return {
         'avatar_url': avatar_url(user),
@@ -142,6 +143,7 @@ def serialize_user(user):
         'first_name': user.first_name,
         'last_name': user.last_name,
         'org_role': user.org_role,
+        'can_manage_branding': can_manage_logo(user),
     }
 
 
@@ -152,6 +154,7 @@ def serialize_org(org):
         'id': org.id,
         'name': org.name,
         'slug': org.slug,
+        'logo_url': org.logo_url,
         'subscription_tier': org.subscription_tier,
         'status': org.status,
     }

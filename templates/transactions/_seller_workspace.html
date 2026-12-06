@@ -31,10 +31,12 @@
                         </div>
 
                         <div id="seller-panel-listing" class="seller-tab-panel t-panel-slide space-y-4{% if default_seller_tab != 'listing' %} hidden{% endif %}" data-open="{{ 'true' if default_seller_tab == 'listing' else 'false' }}">
+                            {% if home_facts_available %}
                             <div class="flex items-center justify-between gap-4">
                                 <p class="text-sm text-slate-500">Seller answers, property reports and delivery history.</p>
                                 <a class="crm-btn crm-btn-secondary" href="{{ url_for('home_facts.agent_workspace', transaction_id=transaction.id) }}">Home Facts</a>
                             </div>
+                            {% endif %}
                             {% include 'transactions/_listing_dates.html' %}
                             {% with checklist_scope='listing' %}{% include 'transactions/_checklist.html' %}{% endwith %}
                             <p class="text-sm text-slate-500">Listing paperwork and preparation stay with the listing. Each offer has its own response deadline.</p>
