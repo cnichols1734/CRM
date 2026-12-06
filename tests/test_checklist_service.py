@@ -591,7 +591,7 @@ class TestListingPrepChecklist:
                     for group in groups
                     for item in group['rows']
                 ]
-                assert visible == list(VISIBLE_KEYS)
+                assert visible == [key for key in VISIBLE_KEYS if key != 'seller_home_facts']
                 assert 'photos_ready' not in visible
                 sign_row = next(
                     item for item in groups[0]['rows']

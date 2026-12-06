@@ -384,6 +384,14 @@ class DeadlineRulesService:
                 skipped += 1
                 continue
 
+            if req_key == 'seller_home_facts':
+                from models import Transaction, db
+                from services.home_facts.responses import home_facts_available
+                transaction = db.session.get(Transaction, transaction_id)
+                if not transaction or transaction.organization_id != organization_id or not home_facts_available(transaction):
+                    skipped += 1
+                    continue
+
             rule = req_def.get('deadline_rule') or {}
             has_deadline = bool(rule)
             anchor_name = rule.get('anchor')

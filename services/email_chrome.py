@@ -66,12 +66,13 @@ def _absolute_asset(path: Optional[str]) -> Optional[str]:
 def brand_assets(organization) -> dict[str, Optional[str]]:
     """Marks for the slate masthead and footer.
 
-    An organization that uploaded its own logo gets that in the masthead, and
-    the footer falls back to the brokerage name in type: we know our own
-    wordmark reads on the slate band, and we know nothing about theirs.
+    An uploaded logo takes the masthead. Only Origen uses its bundled marks
+    when it has no uploaded logo. Other brokerages use their registered name.
     """
     from config import Config
+    from services.client_portal_auth import is_origen_brokerage
 
+    use_origen_assets = is_origen_brokerage(organization)
     own_logo = _text(getattr(organization, 'logo_url', None)) if organization else None
     name = None
     if organization is not None:
@@ -81,10 +82,8 @@ def brand_assets(organization) -> dict[str, Optional[str]]:
         )
     return {
         'name': name,
-        'mark_url': _absolute_asset(own_logo or Config.CLIENT_EMAIL_BRAND_MARK),
-        'wordmark_url': None if own_logo else _absolute_asset(
-            Config.CLIENT_EMAIL_BRAND_WORDMARK
-        ),
+        'mark_url': _absolute_asset(own_logo or (Config.CLIENT_EMAIL_BRAND_MARK if use_origen_assets else None)),
+        'wordmark_url': _absolute_asset(Config.CLIENT_EMAIL_BRAND_WORDMARK) if use_origen_assets and not own_logo else None,
         'license': _text(getattr(organization, 'broker_license_number', None))
         if organization is not None else None,
         'address': _text(getattr(organization, 'broker_address', None))
@@ -174,7 +173,7 @@ def footer_html(
         legal.append(esc(reason_line))
     if unsubscribe_html:
         legal.append(unsubscribe_html)
-    legal.append(f'&copy; {year} {esc(name or "Origen Realty")}. Equal Housing Opportunity.')
+    legal.append(f'&copy; {year} {esc(name or "AgentFlow")}. Equal Housing Opportunity.')
     legal_html = '<br><br>'.join(legal)
 
     return f'''

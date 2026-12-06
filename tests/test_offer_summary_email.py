@@ -111,6 +111,7 @@ class FakeAgent:
 
 
 class FakeOrg:
+    slug = 'origen-realty'
     name = 'Origen Realty'
     broker_name = 'Origen Realty'
     broker_license_number = '9003104'
@@ -1066,6 +1067,17 @@ def test_an_organization_logo_replaces_our_mark(app):
     with app.app_context():
         html = ose.render_html(draft)
     assert 'origen-wordmark' not in html
+
+
+def test_unbranded_brokerage_email_uses_only_its_name(app):
+    org = FakeOrg()
+    org.slug, org.name, org.broker_name = 'other-brokerage', 'Example Homes', None
+    draft = build(full_offer(), organization=org)
+    assert draft.brand['mark_url'] is None and draft.brand['wordmark_url'] is None
+    with app.app_context():
+        html = ose.render_html(draft)
+    assert 'Example Homes' in html
+    assert 'origen-' not in html and 'Origen Realty' not in html
 
 
 def test_comparison_html_renders_a_column_per_offer(app):

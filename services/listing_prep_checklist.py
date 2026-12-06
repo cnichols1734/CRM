@@ -330,6 +330,10 @@ def listing_prep_groups(transaction: Transaction) -> list[dict[str, Any]]:
     home_facts = HomeFactsResponse.query.filter_by(
         organization_id=transaction.organization_id, transaction_id=transaction.id,
     ).first()
+    if home_facts is None:
+        from services.home_facts.responses import brokerage_offers_home_facts
+        if not brokerage_offers_home_facts(transaction.organization_id):
+            reqs.pop('seller_home_facts', None)
     for phase_key, label in LISTING_PREP_PHASES:
         items = []
         if phase_key == 'custom':

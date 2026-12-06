@@ -327,6 +327,10 @@ def build_checklist(
     items: List[Dict[str, Any]] = []
 
     for req in requirements:
+        if req.requirement_key == 'seller_home_facts':
+            from services.home_facts.responses import home_facts_available
+            if not home_facts_available(transaction):
+                continue
         pk = (req.package_key or '').strip()
         req_pack = pack
         if pk and pk != (pack_key or ''):

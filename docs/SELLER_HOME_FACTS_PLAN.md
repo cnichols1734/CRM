@@ -63,6 +63,8 @@ CRM owns the database, authorization, form schema, canonical answers, rendering,
 | CRM | `/transactions/{id}/home-facts` with data, action and file routes |
 | Browser | `/home-facts/open`, `/home-facts/r/{response}` with restricted data, action and file routes |
 
+The new-questionnaire workflow is for seller transactions at Origen Realty. The agent deal detail includes `home_facts_available`, which is also true for a previously created questionnaire at another brokerage. Those answers, original documents and authorized links remain available. Other seller transactions omit the workflow and its checklist item. Opening an ineligible workflow returns HTTP 404.
+
 Snapshots contain a response ID, transaction ID, schema version, current revision, state, answers, manifest, artifact digests, submitted revision and review state. Agent projections also include authorized sellers, grants, jobs and activity. An absent request returns `available: false`; apps do not reinterpret it as a signing document.
 
 Save commands carry `mutation_id`, `expected_revision`, and a partial `changes` dictionary. Values are text, string arrays, or null for a clear. A repeated command is idempotent; changed answers against a stale revision return `revision_conflict`. The client keeps its original request until confirmed, preserves later keystrokes, and asks which answer to keep when another device changed the same field. Native drafts and templates use scoped, protected local files. Browser drafts use grant-scoped local storage. Browser offline editing requires the page to have loaded; there is no offline page shell/service worker.

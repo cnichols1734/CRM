@@ -45,6 +45,19 @@ def enqueue(response, kind, key, payload):
     return row
 
 
+def brokerage_offers_home_facts(organization_id):
+    from models import Organization
+    from services.client_portal_auth import is_origen_brokerage
+    return bool(organization_id and is_origen_brokerage(db.session.get(Organization, organization_id)))
+
+
+def home_facts_available(transaction):
+    if transaction.transaction_type.name.lower() == 'seller' and brokerage_offers_home_facts(transaction.organization_id):
+        return True
+    existing = HomeFactsResponse.query.filter_by(organization_id=transaction.organization_id, transaction_id=transaction.id)
+    return db.session.query(existing.exists()).scalar()
+
+
 def response_for_transaction(transaction, create=False):
     if create:
         from models import Transaction
@@ -53,6 +66,8 @@ def response_for_transaction(transaction, create=False):
     if not row and create:
         if transaction.transaction_type.name.lower() != 'seller':
             raise HomeFactsError('Home Facts is available for seller transactions.')
+        if not brokerage_offers_home_facts(transaction.organization_id):
+            raise HomeFactsError('Home Facts is unavailable for this brokerage.', 'unavailable', 404)
         row = HomeFactsResponse(id=identifier(), organization_id=transaction.organization_id,
             transaction_id=transaction.id, answers={}, provenance={})
         db.session.add(row)
