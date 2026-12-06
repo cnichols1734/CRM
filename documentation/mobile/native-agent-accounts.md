@@ -19,3 +19,9 @@ The client must keep the challenge in memory, accept the emailed code, and retur
 ## Validation and release
 
 Local SQLite tests passed for workspace creation, session login, duplicate emails, mandatory seed rollback, recovery, expiration, tampering, replay rejection, session revocation, unknown emails, email delivery failure, malformed bodies and rate limits. The existing agent API and web authentication suites also passed. Real delivery and production PostgreSQL behavior remain unverified. Deploy this CRM change before releasing the companion native app branch `codex/agent-auth-polish`.
+
+## Brokerage logo
+
+The agent session and `GET /api/agent/v1/me` include the brokerage’s custom image in `org.logo_url`. A null value means the brokerage has no custom logo. `user.can_manage_branding` is true for organization owners and admins. Clients connected to an older backend should hide editing if the capability is missing.
+
+An authorized agent can upload a PNG or JPEG with the multipart field `file` on `POST /api/agent/v1/organization/logo`. The limit is 5 MiB. `DELETE` on the same path removes the custom logo. Both return `{"logo_url": ...}`. The CRM uses the authenticated agent’s organization and stores a permanent public image URL. Previously delivered emails retain their original images. On the website the same controls are under Organization Settings → Brokerage logo.

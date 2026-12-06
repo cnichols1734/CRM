@@ -438,6 +438,20 @@ def delete_session(user):
     return jsonify({'ok': True})
 
 
+@agent_api_bp.route('/organization/logo', methods=['POST', 'DELETE'])
+@agent_jwt_required
+def organization_logo(user):
+    from services.organization_logos import LogoError, can_manage_logo, limit_logo_request, update_logo
+    if not can_manage_logo(user):
+        return _json_error('Only a brokerage owner or admin can change its logo.', 403)
+    limit_logo_request()
+    try:
+        url = update_logo(user.organization, upload=request.method == 'POST')
+    except LogoError as exc:
+        return _json_error(str(exc), exc.status)
+    return jsonify(logo_url=url)
+
+
 @agent_api_bp.route('/me/photo', methods=['POST', 'DELETE'])
 @agent_jwt_required
 def profile_photo(user):

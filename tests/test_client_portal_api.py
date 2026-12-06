@@ -688,10 +688,14 @@ def test_feature_flag_hides_invite_and_branding(app, seed, owner_b_client):
 
 
 def test_branding_fields_persist(app, seed, owner_a_client, client):
+    import re
+    form = owner_a_client.get('/org/settings').get_data(as_text=True)
+    csrf = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
     try:
         resp = owner_a_client.post('/org/settings/update', data={
             'name': 'Origen Realty',
             'logo_url': 'https://example.com/origen.png',
+            'csrf_token': csrf,
             'brand_accent': '#ea580c',
         }, follow_redirects=True)
         assert resp.status_code == 200
