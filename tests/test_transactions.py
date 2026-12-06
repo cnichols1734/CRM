@@ -639,3 +639,70 @@ def test_workspace_can_replace_the_specific_unsigned_brokerage_pdf(
         assert (updated.document_source, updated.source_file_path, updated.status) == (
             'external', 'synthetic/office-supplied.pdf', 'pending')
         assert db.session.get(TransactionDocument, signed_id).signed_file_path == 'synthetic/historical.pdf'
+
+
+def test_pending_restricted_draft_blocks_send_while_ready_upload_remains_printable(
+        app, seed, owner_a_client, transaction_record, monkeypatch):
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from models import Organization
+    from services.documents import DocuSealClient
+    from services.documents.source_policy import TEMPLATE_SOURCE_OWNERS
+
+    with app.app_context():
+        def doc(source, status, **kwargs):
+            return TransactionDocument(organization_id=seed['org_a'], transaction_id=transaction_record,
+                                       template_slug='listing-agreement', template_name='Listing agreement',
+                                       document_source=source, status=status, **kwargs)
+        blocked = doc('template', 'pending')
+        upload = doc('external', 'filled', source_file_path='synthetic/replacement.pdf',
+                     field_placements=[{'type': 'signature', 'role': 'Seller', 'page': 1}])
+        placeholder = doc('placeholder', 'pending', is_placeholder=True)
+        archived = doc('template', 'signed', signed_file_path='synthetic/historical.pdf')
+        db.session.add_all([blocked, upload, placeholder, archived, TransactionParticipant(
+            organization_id=seed['org_a'], transaction_id=transaction_record,
+            role='seller', name='Synthetic Seller', email='seller@example.test', is_primary=True)])
+        db.session.commit()
+        blocked_id, upload_id, placeholder_id, archived_id = blocked.id, upload.id, placeholder.id, archived.id
+        org_slug = db.session.get(Organization, seed['org_a']).slug
+
+    base = f'/transactions/{transaction_record}/documents'
+    anchor = f'#brokerage-pdf-{blocked_id}'
+    workspace = owner_a_client.get(f'/transactions/{transaction_record}').get_data(as_text=True)
+    assert f'id="{anchor[1:]}"' in workspace
+    assert f'showFulfillPlaceholderModal({blocked_id},' in workspace
+    assert f'showUploadForSignatureModal({blocked_id},' not in workspace
+    assert owner_a_client.post(base+'/send-all', json={}).status_code == 403
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', True)
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: True)
+    monkeypatch.setattr('services.supabase_storage.get_transaction_document_url',
+                        lambda *args, **kwargs: '/synthetic/replacement.pdf')
+    uploaded_sources = []
+    def supply_pdf(path):
+        uploaded_sources.append(path)
+        return 'JVBERi0='
+    monkeypatch.setattr('services.supabase_storage.get_document_as_base64', supply_pdf)
+
+    preview = owner_a_client.get(base+'/preview-all').get_data(as_text=True)
+    assert '1 PDF is ready to preview and print.' in preview
+    assert anchor in preview and 'Ready to Send' not in preview
+    assert 'id="confirmSendBtn"' in preview and 'disabled' in preview.split('id="confirmSendBtn"', 1)[1].split('>', 1)[0]
+    packet = owner_a_client.get(base+'/print-all-pdf').get_json()
+    assert packet['document_count'] == 1 and packet['url'].endswith(f'/{upload_id}/pdf')
+    blocked_send = owner_a_client.post(base+'/send-all')
+    assert blocked_send.status_code == 302 and blocked_send.location.endswith(anchor)
+    assert uploaded_sources == []
+    with app.app_context():
+        assert db.session.get(TransactionDocument, upload_id).status == 'filled'
+
+    # A licensed but unfinished draft stays outside the ready packet. A placeholder
+    # and a completed original never require a replacement before another PDF can send.
+    monkeypatch.setitem(TEMPLATE_SOURCE_OWNERS, 2468023, org_slug)
+    sent = owner_a_client.post(base+'/send-all')
+    assert sent.status_code == 302 and sent.location.endswith(f'/transactions/{transaction_record}')
+    assert uploaded_sources == ['synthetic/replacement.pdf']
+    with app.app_context():
+        assert db.session.get(TransactionDocument, upload_id).status == 'sent'
+        assert db.session.get(TransactionDocument, blocked_id).status == 'pending'
+        assert db.session.get(TransactionDocument, placeholder_id).status == 'pending'
+        assert db.session.get(TransactionDocument, archived_id).signed_file_path == 'synthetic/historical.pdf'

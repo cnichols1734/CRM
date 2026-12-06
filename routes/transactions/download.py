@@ -220,10 +220,9 @@ def get_all_documents_print_pdf(id):
 
     transaction = _require_tx(id, CAP_VIEW)
 
-    documents, external, static = packet_sources(transaction)
+    documents, external, static, needs_upload = packet_sources(transaction, current_user.organization)
     uploads = external + static
-    if any(requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)
-           for doc in documents):
+    if any(doc.status != 'pending' for doc in needs_upload):
         return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
     if any(not doc.source_file_path for doc in uploads):
         return jsonify(success=False, error='Upload the missing PDF in Documents before printing this packet.'), 409

@@ -802,11 +802,17 @@
                         <p class="section-subtitle">Pre-filled with property address - seller completes during signing</p>
                         {% endif %}
                     </div>
+                    {% if preview.upload_required %}
+                    <span class="ml-auto text-xs font-semibold text-amber-700">PDF needed</span>
+                    {% elif doc.status == 'pending' %}
+                    <span class="ml-auto text-xs font-semibold text-slate-600">Draft</span>
+                    {% else %}
                     <span
                         class="ml-auto inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700">
                         <i class="fas fa-check-circle mr-1"></i>
                         Ready
                     </span>
+                    {% endif %}
                 </div>
 
                 <!-- DocuSeal Preview Embed -->
@@ -882,7 +888,7 @@
                         <div class="w-16 h-16 rounded-full bg-red-100 flex items-center justify-center mb-4">
                             <i class="fas fa-exclamation-triangle text-3xl text-red-500"></i>
                         </div>
-                        <h4 class="text-lg font-semibold text-red-800 mb-2">Preview Error</h4>
+                        <h4 class="text-lg font-semibold text-red-800 mb-2">{{ 'Brokerage PDF needed' if preview.upload_required else 'Preview Error' }}</h4>
                         <p class="text-red-600 text-center max-w-md">{{ preview.error }}</p>
                         {% if preview.upload_required %}
                         <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='brokerage-pdf-' ~ preview.doc.id) }}" class="crm-btn crm-btn-secondary mt-3">Open Documents</a>

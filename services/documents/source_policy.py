@@ -13,6 +13,8 @@ TEMPLATE_SOURCE_OWNERS = dict.fromkeys((
     2530549, 2555051, 2661511, 2661669, 2668621,
 ), 'origen-realty')
 
+UNSIGNED_DRAFT_STATUSES = ('pending', 'draft', 'filled', 'generated')
+
 UPLOAD_GUIDANCE = (
     "Upload your brokerage’s licensed PDF in the transaction’s Documents section "
     "to preview, print, or send this form."
@@ -42,7 +44,7 @@ def needs_brokerage_pdf(document, organization):
     from services.documents.loader import DocumentLoader
 
     return (
-        document.status in ('pending', 'draft', 'filled', 'generated')
+        document.status in UNSIGNED_DRAFT_STATUSES
         and not document.sent_at and not document.signed_at
         and uses_template_source(document)
         and requires_brokerage_pdf(DocumentLoader.get(document.template_slug), organization)
@@ -62,24 +64,26 @@ def unsigned_template_filter():
     )
 
 
-def packet_sources(transaction):
-    """Resolve each ready document once, using its stored source before its form slug."""
+def packet_sources(transaction, organization):
+    """Return printable sources and all unsigned template drafts that need a brokerage PDF."""
     from services.documents.loader import DocumentLoader
 
-    templates, external, static = [], [], []
+    templates, external, static, needs_upload = [], [], [], []
     drafts = transaction.documents.filter(
-        TransactionDocument.status.in_(('filled', 'draft', 'generated')),
+        TransactionDocument.status.in_(UNSIGNED_DRAFT_STATUSES),
         TransactionDocument.signed_at.is_(None),
         TransactionDocument.sent_at.is_(None),
         TransactionDocument.signed_file_path.is_(None),
     ).order_by(TransactionDocument.created_at, TransactionDocument.id)
     for doc in drafts:
         if uses_template_source(doc):
-            if DocumentLoader.get(doc.template_slug):
+            if needs_brokerage_pdf(doc, organization):
+                needs_upload.append(doc)
+            if doc.status != 'pending' and DocumentLoader.get(doc.template_slug):
                 templates.append(doc)
         elif doc.status == 'filled' and (doc.source_file_path or doc.document_source in ('external', 'static')):
             if doc.document_source in ('external', 'hybrid') or doc.field_placements:
                 external.append(doc)
             else:
                 static.append(doc)
-    return templates, external, static
+    return templates, external, static, needs_upload

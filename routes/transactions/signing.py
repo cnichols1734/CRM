@@ -38,20 +38,19 @@ def preview_all_documents(id):
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
     
-    template_documents, external_documents, static_documents = packet_sources(transaction)
+    template_documents, external_documents, static_documents, needs_upload = packet_sources(transaction, current_user.organization)
 
     # Combine all documents - template docs first, then static, then external
     documents = template_documents + static_documents + external_documents
     
+    blocked_ready = next((doc for doc in needs_upload if doc.status != 'pending'), None)
+    if blocked_ready or (needs_upload and not documents):
+        blocked_doc = blocked_ready or needs_upload[0]
+        flash(UPLOAD_GUIDANCE, 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
     if not documents:
         flash('No documents ready for preview. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
-    
-    blocked_doc = next((doc for doc in template_documents
-                        if requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)), None)
-    if blocked_doc:
-        flash(UPLOAD_GUIDANCE, 'warning')
-        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
 
     # Get participants for signer selection
     participants = transaction.participants.all()
@@ -236,6 +235,7 @@ def preview_all_documents(id):
         transaction=transaction,
         documents=documents,
         preview_docs=preview_docs,
+        needs_upload=needs_upload,
         signers=signers,
         participants=participants,
         doc_configs={},  # No longer needed - config is in preview_docs
@@ -272,20 +272,17 @@ def send_all_for_signature(id):
     if transaction.created_by_id != current_user.id and current_user.role != 'admin':
         abort(403)
     
-    template_documents, external_documents, static_documents = packet_sources(transaction)
+    template_documents, external_documents, static_documents, needs_upload = packet_sources(transaction, current_user.organization)
 
     # Combine all documents for tracking
     documents = template_documents + external_documents + static_documents
     
+    if needs_upload:
+        flash(UPLOAD_GUIDANCE, 'warning')
+        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{needs_upload[0].id}'))
     if not documents:
         flash('No documents ready to send. Please fill out the documents first.', 'warning')
         return redirect(url_for('transactions.view_transaction', id=id))
-    
-    blocked_doc = next((doc for doc in template_documents
-                        if requires_brokerage_pdf(DocumentLoader.get(doc.template_slug), current_user.organization)), None)
-    if blocked_doc:
-        flash(UPLOAD_GUIDANCE, 'warning')
-        return redirect(url_for('transactions.view_transaction', id=id, _anchor=f'brokerage-pdf-{blocked_doc.id}'))
 
     if any(not doc.source_file_path for doc in external_documents + static_documents):
         flash('Upload the missing PDF in Documents before sending this packet.', 'warning')
