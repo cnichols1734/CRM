@@ -792,6 +792,12 @@
                         <h3 class="section-title">{{ doc.template_name }}</h3>
                         {% if doc.template_slug == 'iabs' %}
                         <p class="section-subtitle">Auto-populated from your agent profile</p>
+                        {% elif doc.template_slug == 'wire-fraud-warning' %}
+                        <p class="section-subtitle">Wire fraud acknowledgment</p>
+                        {% if can_edit %}
+                        <a class="text-sm font-semibold text-indigo-700 underline"
+                           href="{{ url_for('transactions.document_form', id=transaction.id, doc_id=doc.id, _anchor='wire-broker-name') }}">Edit broker’s printed name</a>
+                        {% endif %}
                         {% else %}
                         <p class="section-subtitle">Pre-filled with property address - seller completes during signing</p>
                         {% endif %}
@@ -879,7 +885,7 @@
                         <h4 class="text-lg font-semibold text-red-800 mb-2">Preview Error</h4>
                         <p class="text-red-600 text-center max-w-md">{{ preview.error }}</p>
                         {% if preview.upload_required %}
-                        <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='listing-documents') }}" class="crm-btn crm-btn-secondary mt-3">Open Documents</a>
+                        <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='brokerage-pdf-' ~ preview.doc.id) }}" class="crm-btn crm-btn-secondary mt-3">Open Documents</a>
                         {% endif %}
                     </div>
                     {% else %}

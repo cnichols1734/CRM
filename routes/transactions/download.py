@@ -338,18 +338,8 @@ def get_all_documents_print_pdf(id):
                 'error': 'No PDF generated from combined documents.'
             }), 404
         
-        # Handle dict vs list response
-        if isinstance(pdf_documents, list):
-            pdf_doc = pdf_documents[0]
-        elif isinstance(pdf_documents, dict):
-            if 'documents' in pdf_documents:
-                doc_list = pdf_documents['documents']
-                pdf_doc = doc_list[0] if doc_list else None
-            else:
-                pdf_doc = next(iter(pdf_documents.values()), None)
-        else:
-            pdf_doc = None
-        
+        pdf_doc = DocuSealClient.first_pdf_document(pdf_documents)
+
         if not pdf_doc or not pdf_doc.get('url'):
             return jsonify({
                 'success': False,
@@ -429,9 +419,10 @@ def get_document_print_pdf(id, doc_id):
         definition = DocumentLoader.get(doc.template_slug)
         if not uses_template_source(doc) or requires_brokerage_pdf(definition, current_user.organization):
             return jsonify(success=False, error=UPLOAD_GUIDANCE), 409
-        if (doc.docuseal_submission_id and not is_origen_brokerage(current_user.organization)
-                and (not definition or doc.docuseal_template_id != str(definition.docuseal_template_id))):
-            return jsonify(success=False, error='Open a new preview to print this form.'), 409
+        if doc.docuseal_submission_id:
+            verified_source = definition and doc.docuseal_template_id == str(definition.docuseal_template_id)
+            if doc.status != 'generated' or (not verified_source and not is_origen_brokerage(current_user.organization)):
+                return jsonify(success=False, error='Open a new preview to print this form.'), 409
 
     # Check if document has been filled
     if doc.status == 'pending':
@@ -465,21 +456,8 @@ def get_document_print_pdf(id, doc_id):
                 'error': 'No PDF documents found in submission.'
             }), 404
         
-        # DocuSeal may return a list or a dict - handle both formats
-        if isinstance(documents, list):
-            pdf_doc = documents[0]
-        elif isinstance(documents, dict):
-            # If it's a dict, get the first value or look for specific keys
-            if 'documents' in documents:
-                # Nested format: {'documents': [...]}
-                doc_list = documents['documents']
-                pdf_doc = doc_list[0] if doc_list else None
-            else:
-                # Direct dict format - get first value
-                pdf_doc = next(iter(documents.values()), None)
-        else:
-            pdf_doc = None
-        
+        pdf_doc = DocuSealClient.first_pdf_document(documents)
+
         if not pdf_doc:
             return jsonify({
                 'success': False,

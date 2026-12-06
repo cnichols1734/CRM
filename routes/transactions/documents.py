@@ -339,6 +339,9 @@ def document_form(id, doc_id):
                 
                 if preview_result and preview_result.get('slug'):
                     preview_info['embed_src'] = f"https://docuseal.com/s/{preview_result['slug']}"
+                    if doc.template_slug != 'iabs' and doc.status != 'pending' and preview_result.get('id'):
+                        pdfs = DocuSealClient.get_submission_documents(preview_result['id'])
+                        preview_info['print_url'] = DocuSealClient.first_pdf_document(pdfs).get('url')
             except Exception as e:
                 preview_info['error'] = str(e)
         
@@ -460,7 +463,8 @@ def save_document_form(id, doc_id):
                     field_data[key[6:]] = request.form.get(key)
         
         # Track changed fields for audit
-        old_fields = set(visible_field_data(doc.field_data))
+        previous_fields = doc.field_data or {}
+        old_fields = set(visible_field_data(previous_fields))
         new_fields = set(field_data.keys())
         changed_fields = list(new_fields - old_fields) if old_fields != new_fields else list(new_fields)
 
@@ -472,6 +476,8 @@ def save_document_form(id, doc_id):
             doc.field_data = {**(doc.field_data or {}), **visible_field_data(field_data)}
         else:
             doc.field_data = _updated_draft_fields(doc, field_data)
+        if doc.docuseal_submission_id and uses_template_source(doc) and doc.field_data != previous_fields:
+            doc.docuseal_submission_id = None
         doc.status = 'filled'
 
         # Log audit event
@@ -662,6 +668,7 @@ def fill_all_documents(id):
         participants=participants,
         prefill_data=prefill_data,
         listing_prefills=listing_prefills,
+        can_edit=can_edit_transaction(transaction).allowed,
         doc_configs=doc_configs,  # Pass configs for dynamic template rendering
         preview_data=preview_data,  # Preview-only documents with embed URLs
         has_preview_docs=len(preview_data) > 0,
@@ -707,7 +714,10 @@ def save_all_documents(id):
             
             # Only update if we have data for this doc
             if field_data:
-                doc.field_data = _updated_draft_fields(doc, field_data)
+                updated = _updated_draft_fields(doc, field_data)
+                if updated != (doc.field_data or {}):
+                    doc.docuseal_submission_id = None
+                doc.field_data = updated
                 doc.status = 'filled'
         
         # Confirm only the pending previews the agent actually saw on this page.

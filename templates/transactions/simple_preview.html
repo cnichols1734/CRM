@@ -209,6 +209,8 @@
                 <p class="text-sm">
                     {% if preview_info.upload_required %}
                     {{ preview_info.error }}
+                    {% elif document.template_slug == 'wire-fraud-warning' %}
+                    Review the broker’s printed name before sending the acknowledgment.
                     {% else %}
                     <strong>Preview Mode:</strong>
                     Property address has been pre-filled. Print for physical signature, or continue to send for e-signature.
@@ -232,10 +234,28 @@
                     </div>
                     <div>
                         <h2 class="font-semibold text-white text-lg">{{ document.template_name }}</h2>
-                        <p class="text-blue-100 text-sm">Pre-filled with property address</p>
+                        <p class="text-blue-100 text-sm">{{ 'Wire fraud acknowledgment' if document.template_slug == 'wire-fraud-warning' else 'Pre-filled with property address' }}</p>
                     </div>
                 </div>
             </div>
+
+            {% if can_edit %}
+            <form id="simple-preview-draft" method="post"
+                  action="{{ url_for('transactions.save_document_form', id=transaction.id, doc_id=document.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
+                {% if document.template_slug == 'wire-fraud-warning' %}
+                <div class="px-6 py-4 border-b border-slate-200">
+                    <label for="wire-broker-name" class="block mb-2 text-sm font-semibold text-slate-700">Broker’s printed name</label>
+                    <div class="flex flex-wrap gap-3">
+                        <input id="wire-broker-name" type="text" name="field_broker_printed_name"
+                               value="{{ display_fields.get('broker_printed_name', '') or '' }}"
+                               class="rounded-lg border border-slate-300 px-3 py-2">
+                        <button type="submit" class="crm-btn crm-btn-secondary">Save printed name</button>
+                    </div>
+                </div>
+                {% endif %}
+            </form>
+            {% endif %}
 
             <!-- Pre-filled data summary -->
             <div class="px-6 py-4 bg-slate-50 border-b border-slate-200">
@@ -252,9 +272,13 @@
                     <div class="flex items-start gap-2 text-blue-800">
                         <i class="fas fa-pen-fancy mt-0.5"></i>
                         <div class="text-sm">
+                            {% if document.template_slug == 'wire-fraud-warning' %}
+                            The seller and the broker’s agent sign the wire fraud acknowledgment.
+                            {% else %}
                             <strong>Seller Completes This Form:</strong>
                             When sent for e-signature, the seller will fill out the disclosure questions and sign. 
                             The agent will also sign to acknowledge.
+                            {% endif %}
                         </div>
                     </div>
                 </div>
@@ -344,25 +368,22 @@
     </a>
     <div class="w-px h-8 bg-slate-200"></div>
     {% if preview_info.upload_required %}
-    <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='listing-documents') }}" class="crm-btn crm-btn-primary">Open Documents</a>
+    <a href="{{ url_for('transactions.view_transaction', id=transaction.id, _anchor='brokerage-pdf-' ~ document.id) }}" class="crm-btn crm-btn-primary">Open Documents</a>
     {% else %}
-    {% if document.status != 'pending' %}
-    <button onclick="printDocument()"
+    {% if preview_info.print_url %}
+    <a id="print-saved-preview" href="{{ preview_info.print_url }}" target="_blank" rel="noopener noreferrer"
         class="px-5 py-2.5 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center gap-2 transition-colors">
         <i class="fas fa-print text-slate-500"></i>
-        Print
-    </button>
+        Print preview
+    </a>
     {% endif %}
     {% if can_edit %}
-    <form method="post" action="{{ url_for('transactions.save_document_form', id=transaction.id, doc_id=document.id) }}"
-          onsubmit="showLoadingOverlay('Preparing preview…', 'This may take a few moments')">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() if csrf_token is defined else '' }}">
-        <button type="submit" name="submit_action" value="continue"
-                class="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-lg flex items-center gap-2 shadow-sm transition-all">
-            <i class="fas fa-file-signature"></i>
-            Save and continue
-        </button>
-    </form>
+    <button type="submit" form="simple-preview-draft" name="submit_action" value="continue"
+            onclick="if (this.form.reportValidity()) showLoadingOverlay('Preparing preview…', 'This may take a few moments')"
+            class="px-5 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-blue-500 to-blue-600 hover:from-blue-600 hover:to-blue-700 rounded-lg flex items-center gap-2 shadow-sm transition-all">
+        <i class="fas fa-file-signature"></i>
+        Save and continue
+    </button>
     {% endif %}
     {% endif %}
 </div>
@@ -380,9 +401,10 @@
 <script src="https://cdn.docuseal.com/js/form.js"></script>
 
 <script>
-    const transactionId = {{ transaction.id }};
-    const documentId = {{ document.id }};
-    
+    document.getElementById('simple-preview-draft')?.addEventListener('input', () => {
+        document.getElementById('print-saved-preview')?.remove();
+    });
+
     function showLoadingOverlay(message, submessage) {
         if (message) {
             document.getElementById('loadingText').textContent = message;
@@ -391,43 +413,6 @@
             document.getElementById('loadingSubtext').textContent = submessage;
         }
         document.getElementById('loadingOverlay').classList.add('show');
-    }
-    
-    function showToast(message, type) {
-        if (typeof window.showCrmToast === 'function') {
-            return window.showCrmToast(message, type);
-        }
-    }
-    
-    function printDocument() {
-        showToast('Preparing document for print...', 'info');
-        
-        fetch(`/transactions/${transactionId}/documents/${documentId}/print-pdf`)
-            .then(resp => resp.json())
-            .then(data => {
-                if (data.success && data.url) {
-                    const printWindow = window.open(data.url, '_blank');
-                    if (printWindow) {
-                        showToast('PDF opened in new tab. Use browser print (Ctrl/Cmd+P)', 'success');
-                    } else {
-                        showToast('Pop-up blocked. Click the link below to open PDF.', 'error');
-                        const link = document.createElement('a');
-                        link.href = data.url;
-                        link.target = '_blank';
-                        link.textContent = 'Click here to open PDF';
-                        link.className = 'fixed bottom-32 right-6 px-4 py-2 bg-blue-600 text-white rounded-lg shadow-xl z-50';
-                        link.onclick = () => setTimeout(() => link.remove(), 1000);
-                        document.body.appendChild(link);
-                        setTimeout(() => link.remove(), 10000);
-                    }
-                } else {
-                    showToast(data.error || 'Failed to get printable PDF', 'error');
-                }
-            })
-            .catch(err => {
-                console.error('Print error:', err);
-                showToast('Failed to prepare document for printing', 'error');
-            });
     }
 </script>
 {% endblock %}

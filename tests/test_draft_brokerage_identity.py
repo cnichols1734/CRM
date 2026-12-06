@@ -200,6 +200,36 @@ def test_historical_disclosure_survives_all_form_routes(app, seed, owner_a_clien
         assert doc.status == status
         assert doc.docuseal_submission_id == 'original-submission'
 
+@pytest.mark.parametrize('legal_name', ['Configured Office LLC', None])
+def test_printed_name_on_wire_warning_defaults_to_its_office_and_is_editable(app, seed, owner_a_client, draft, legal_name):
+    tx = f'/transactions/{seed["tx_a"]}/documents'
+    path = f'{tx}/{draft}/form'
+    with app.app_context():
+        org = db.session.get(Organization, seed['org_a'])
+        org.broker_name = legal_name
+        doc = db.session.get(TransactionDocument, draft)
+        doc.template_slug = 'wire-fraud-warning'
+        doc.field_data = {'_meta': {'original': True}}
+        db.session.commit()
+    assert path + '#wire-broker-name' in owner_a_client.get(f'{tx}/fill-all').get_data(as_text=True)
+    name_field = 'field_broker_printed_name'
+    assert FormInputs(owner_a_client.get(path).get_data(as_text=True)).inputs[name_field] == (legal_name or '')
+    for override in ['Signed As Office LLC', '']:
+        assert owner_a_client.post(path, data={name_field: override}).status_code == 302
+        assert FormInputs(owner_a_client.get(path).get_data(as_text=True)).inputs[name_field] == override
+        with app.app_context():
+            doc = db.session.get(TransactionDocument, draft)
+            org = db.session.get(Organization, seed['org_a'])
+            fields, _, _ = values('wire-fraud-warning', org, saved=doc.field_data)
+            assert fields['broker_printed_name'].to_docuseal_format()['default_value'] == override
+            assert doc.field_data['_meta'] == {'original': True}
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        doc.status = 'signed'
+        db.session.commit()
+    assert owner_a_client.post(path, data={name_field: 'Later change'}).status_code == 409
+
+
 @pytest.mark.parametrize('bulk', [False, True])
 def test_legacy_pending_preview_is_confirmed_only_on_explicit_save(app, seed, owner_a_client, draft, monkeypatch, bulk):
     from services.documents import source_policy
@@ -240,3 +270,67 @@ def test_legacy_pending_preview_is_confirmed_only_on_explicit_save(app, seed, ow
         assert doc.status == 'filled'
         assert doc.field_data['broker_printed_name'] == 'Broker at preparation'
         assert doc.field_data['_meta'] == {'original': True}
+
+
+def test_wire_print_uses_the_displayed_preview_after_a_brokerage_edit(
+        app, seed, owner_a_client, draft, monkeypatch):
+    from services.documents import source_policy
+
+    base = f'/transactions/{seed["tx_a"]}/documents/{draft}'
+    warning = DocumentLoader.get('wire-fraud-warning')
+    monkeypatch.setitem(source_policy.TEMPLATE_SOURCE_OWNERS, warning.docuseal_template_id, 'test-realty-a')
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    fetched = []
+
+    def create_preview(template_id, submitters):
+        assert template_id == warning.docuseal_template_id
+        printed_name = next(field['default_value'] for submitter in submitters for field in submitter.fields
+                            if field['name'] == "Broker's Printed Name")
+        assert printed_name == 'Corrected Office'
+        return {'id': 702, 'slug': 'corrected-preview'}
+
+    def pdfs(submission_id):
+        fetched.append(submission_id)
+        return {'documents': [{'url': 'https://example.test/corrected.pdf'}]}
+
+    monkeypatch.setattr(DocuSealClient, 'create_preview_submission', create_preview)
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', pdfs)
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        doc.template_slug = warning.slug
+        doc.status = 'filled'
+        doc.field_data = {'broker_printed_name': 'Old Office'}
+        doc.docuseal_submission_id = '701'
+        doc.docuseal_template_id = str(warning.docuseal_template_id)
+        db.session.commit()
+
+    # Older saves could leave a preview ID on a changed draft.
+    assert owner_a_client.get(f'{base}/print-pdf').status_code == 409
+    assert owner_a_client.post(f'{base}/form', data={'field_broker_printed_name': 'Corrected Office'}).status_code == 302
+    with app.app_context():
+        assert db.session.get(TransactionDocument, draft).docuseal_submission_id is None
+    assert owner_a_client.get(f'{base}/print-pdf').status_code == 400
+    html = owner_a_client.get(f'{base}/form').get_data(as_text=True)
+    assert 'data-src="https://docuseal.com/s/corrected-preview"' in html
+    assert 'href="https://example.test/corrected.pdf"' in html
+    assert fetched == [702]
+
+    # A provider delay must not bring back the previous printable PDF.
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents', lambda submission_id: [])
+    html = owner_a_client.get(f'{base}/form').get_data(as_text=True)
+    assert 'data-src="https://docuseal.com/s/corrected-preview"' in html
+    assert 'id="print-saved-preview"' not in html
+
+
+def test_bulk_brokerage_edit_discards_only_the_unsent_preview(app, seed, owner_a_client, draft):
+    package = f'/transactions/{seed["tx_a"]}/documents/fill-all'
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        doc.docuseal_submission_id = '801'
+        db.session.commit()
+    data = {f'doc_{draft}_field_broker_name': 'Current Filing Brokerage'}
+    assert owner_a_client.post(package, data=data).status_code == 302
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        assert doc.docuseal_submission_id is None
+        assert doc.field_data['broker_name'] == 'Current Filing Brokerage'
