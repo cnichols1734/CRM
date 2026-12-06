@@ -277,11 +277,16 @@ class TestTransactionContactSearch:
 class TestTransactionDocuments:
     """Document management within transactions."""
 
-    def test_document_form_loads(self, owner_a_client, seed):
-        resp = owner_a_client.get(
-            f'/transactions/{seed["tx_a"]}/documents/{seed["doc_a"]}/form'
-        )
+    def test_document_form_loads(self, owner_a_client, transaction_record):
+        documents = f'/transactions/{transaction_record}/documents'
+        created = owner_a_client.post(documents, data={
+            'template_slug': 'listing-agreement', 'template_name': 'Listing Agreement',
+        })
+        assert created.status_code == 200
+        doc_id = created.json['document']['id']
+        resp = owner_a_client.get(f'{documents}/{doc_id}/form')
         assert resp.status_code == 200
+        assert b'name="field_broker_name"' in resp.data
 
     def test_add_document(self, owner_a_client, seed, app, transaction_record):
         response = owner_a_client.post(f'/transactions/{transaction_record}/documents', data={
