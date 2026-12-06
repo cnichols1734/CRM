@@ -597,9 +597,11 @@ class OfferEmailError(Exception):
     """Raised when the send cannot be attempted or the provider refused it."""
 
 
-def resolve_sender(agent=None) -> dict[str, Any]:
+def resolve_sender(agent=None, organization=None) -> dict[str, Any]:
     """Where the client will see the email come from."""
     from config import Config
+    from services.client_portal_auth import is_origen_brokerage
+    from services.email_service import DEFAULT_SENDER
 
     integration = _gmail_integration(agent)
     if integration is not None:
@@ -608,9 +610,10 @@ def resolve_sender(agent=None) -> dict[str, Any]:
             'from_email': integration.connected_email,
             'connected': True,
         }
+    org = organization if organization is not None else getattr(agent, 'organization', None)
     return {
         'via': 'sendgrid',
-        'from_email': Config.CLIENT_EMAIL_FROM_EMAIL,
+        'from_email': Config.ORIGEN_CLIENT_EMAIL_FROM_EMAIL if is_origen_brokerage(org) else DEFAULT_SENDER,
         'connected': False,
     }
 
@@ -639,7 +642,7 @@ def send_draft(
 
     html = render_html(draft)
     text = render_text(draft)
-    sender = resolve_sender(agent)
+    sender = resolve_sender(agent, organization)
 
     if skip_outbound_send(recipients[0]):
         return {
@@ -663,6 +666,7 @@ def send_draft(
         )
     else:
         message_id = _send_via_sendgrid(
+            from_email=sender['from_email'],
             html=html,
             text=text,
             subject=subject,
@@ -728,7 +732,7 @@ def _send_via_gmail(integration, *, html, text, subject, recipients, copies, tra
 
 
 def _send_via_sendgrid(
-    *, html, text, subject, recipients, copies, agent, organization,
+    *, from_email, html, text, subject, recipients, copies, agent, organization,
     transaction_id, offer_count,
 ):
     from config import Config
@@ -743,7 +747,7 @@ def _send_via_sendgrid(
 
     message = Mail(
         from_email=Email(
-            Config.CLIENT_EMAIL_FROM_EMAIL,
+            from_email,
             _from_name(agent, organization),
         ),
         to_emails=[To(addr) for addr in recipients],
@@ -769,9 +773,9 @@ def _send_via_sendgrid(
     except Exception as exc:
         logger.exception(
             'Offer summary send failed transaction=%s from=%s',
-            transaction_id, Config.CLIENT_EMAIL_FROM_EMAIL,
+            transaction_id, from_email,
         )
-        raise OfferEmailError(_sendgrid_reason(exc)) from exc
+        raise OfferEmailError(_sendgrid_reason(exc, from_email)) from exc
 
     if response.status_code not in (200, 201, 202):
         logger.warning(
@@ -786,7 +790,7 @@ def _send_via_sendgrid(
     return headers.get('X-Message-Id') or headers.get('X-Message-ID') or None
 
 
-def _sendgrid_reason(exc: Exception) -> str:
+def _sendgrid_reason(exc: Exception, from_email: str) -> str:
     """Turn a provider rejection into something an agent can act on."""
     status = getattr(exc, 'status_code', None)
     body = getattr(exc, 'body', None)
@@ -797,9 +801,8 @@ def _sendgrid_reason(exc: Exception) -> str:
         except Exception:
             detail = ''
     if status == 403 and 'verified Sender Identity' in detail:
-        from config import Config
         return (
-            f'{Config.CLIENT_EMAIL_FROM_EMAIL} is not a verified sender in '
+            f'{from_email} is not a verified sender in '
             'SendGrid yet, so the email was not sent.'
         )
     if status == 401:

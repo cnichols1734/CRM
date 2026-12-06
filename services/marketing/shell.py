@@ -274,7 +274,7 @@ def footer_text(ctx: ShellContext) -> str:
     if ctx.unsubscribe_url:
         lines.append(f'Unsubscribe: {ctx.unsubscribe_url}')
     lines.append(
-        f'© {ctx.resolved_year()} {ctx.brokerage_name or ctx.header_title or "Origen Realty"}. '
+        f'© {ctx.resolved_year()} {ctx.brokerage_name or ctx.header_title or "AgentFlow"}. '
         'Equal Housing Opportunity.'
     )
 

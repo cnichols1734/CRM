@@ -63,6 +63,8 @@ def agent_response(user,transaction_id,operation=None):
     # Creating a blank response is an explicit POST, never a GET side effect.
     response=hf.response_for_transaction(tx,create=request.method=='POST' and operation is None)
     if not response:
+        if not hf.brokerage_offers_home_facts(tx.organization_id):
+            raise hf.HomeFactsError('Home Facts is unavailable for this brokerage.', 'unavailable', 404)
         if request.method=='GET':return jsonify({'available':False,'transaction_id':tx.id})
         raise hf.HomeFactsError('Set up Home Facts first.','not_found',404)
     if operation=='email_preview':
@@ -103,6 +105,8 @@ def agent_command(user,transaction_id,operation):
 def agent_workspace(transaction_id):
     tx,decision=get_transaction_for_user(transaction_id,current_user,CAP_VIEW)
     if not tx:raise hf.HomeFactsError('This transaction is not available.','not_found',404)
+    if not hf.home_facts_available(tx):
+        raise hf.HomeFactsError('Home Facts is unavailable for this transaction.', 'unavailable', 404)
     return render_template('home_facts/agent.html',transaction=tx,csrf_token=csrf())
 
 

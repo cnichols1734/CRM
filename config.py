@@ -70,14 +70,11 @@ class Config:
 
     # Marketing sends through each agent's connected Google mailbox.
     MARKETING_FROM_NAME = os.getenv('MARKETING_FROM_NAME', 'AgentFlow')
-    # One-to-one transactional mail an agent sends to their own client, such as
-    # an offer summary. It goes out under the brokerage rather than AgentFlow,
-    # because the client hired the brokerage. The address only has to be a
-    # sender SendGrid will accept; replies are addressed to the agent.
-    CLIENT_EMAIL_FROM_EMAIL = os.getenv(
+    # The legacy SendGrid mailbox belongs only to Origen Realty. All other
+    # brokerages use AgentFlow's transactional sender or their own connected Gmail.
+    ORIGEN_CLIENT_EMAIL_FROM_EMAIL = os.getenv(
         'CLIENT_EMAIL_FROM_EMAIL', 'info@origenrealty.com'
     )
-    CLIENT_EMAIL_FROM_NAME = os.getenv('CLIENT_EMAIL_FROM_NAME', 'Origen Realty')
     # Brand marks for that same mail. Both sit on the slate masthead and footer
     # bands, so a replacement has to read on #6C7F93. An organization with its
     # own logo_url overrides the mark; the wordmark then drops to text.

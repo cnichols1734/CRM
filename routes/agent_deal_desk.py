@@ -260,6 +260,8 @@ def register(bp):
 
 def enrich_transaction_detail(tx, payload: dict) -> None:
     """Mutate payload in place. Called from _serialize_transaction(detail=True)."""
+    from services.home_facts.responses import home_facts_available
+    payload['home_facts_available'] = home_facts_available(tx)
     payload['listing'] = serialize_listing(tx)
     payload['contract'] = serialize_contract(
         get_active_primary_contract(tx.id, tx.organization_id),
@@ -545,7 +547,7 @@ def serialize_requirements(tx):
             rows[-1]['group'] = group.get('key') or req.phase_key
     leftover = [
         req for req in all_reqs
-        if req.id not in seen and req.requirement_key not in HIDDEN_KEYS
+        if req.id not in seen and req.requirement_key not in HIDDEN_KEYS and req.requirement_key != 'seller_home_facts'
     ]
     leftover.sort(key=lambda req: (
         req.phase_key or 'zzz',

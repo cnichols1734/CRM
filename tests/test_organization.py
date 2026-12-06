@@ -3,7 +3,11 @@ Integration tests for organization routes.
 
 Covers: settings, members, invites, deletion, upgrade, and usage.
 """
+import re
+from io import BytesIO
+
 import pytest
+from PIL import Image, PngImagePlugin
 from models import Organization, OrganizationInvite, User, db
 
 
@@ -56,6 +60,79 @@ class TestOrgSettings:
             with app.app_context():
                 org = db.session.get(Organization, seed['org_a'])
                 org.name, org.brand_accent = original_name, original_accent
+                db.session.commit()
+
+
+    def test_logo_shared_by_web_and_native_only_inside_its_brokerage(
+        self, app, seed, client, admin_a_client, owner_a_client, agent_a_client, owner_b_client, tmp_path, monkeypatch,
+    ):
+        monkeypatch.setenv('MARKETING_ASSETS_DIR', str(tmp_path))
+        path = '/api/agent/v1/organization/logo'
+
+        def session(username):
+            data = client.post('/api/agent/v1/session', json={
+                'username': username, 'password': 'password123',
+            }).json
+            return {'Authorization': f"Bearer {data['token']}"}, data
+
+        member, member_session = session('agent_a')
+        admin, admin_session = session('admin_a')
+        other, _ = session('owner_b')
+        assert member_session['user']['can_manage_branding'] is False
+        assert admin_session['user']['can_manage_branding'] is True
+        assert admin_a_client.post(path).status_code == 401
+        assert client.post(path, headers=member).status_code == 403
+        assert client.delete(path, headers=member).status_code == 403
+
+        png = BytesIO()
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text('Description', 'Fixture metadata')
+        Image.new('RGBA', (1200, 400), (0, 0, 0, 0)).save(png, format='PNG', pnginfo=metadata)
+        free_dashboard = owner_b_client.get('/dashboard').get_data(as_text=True)
+        assert 'Add brokerage logo' in free_dashboard and '/org/settings#brokerage-logo' in free_dashboard
+        form = admin_a_client.get('/org/settings').get_data(as_text=True)
+        assert 'type="file"' in form
+        csrf = re.search(r'name="csrf_token" value="([^"]+)"', form).group(1)
+        other_logo = client.get('/api/agent/v1/me', headers=other).json['org']['logo_url']
+        try:
+            response = admin_a_client.post('/org/settings/logo', data={
+                'action': 'upload', 'csrf_token': csrf, 'organization_id': str(seed['org_b']),
+                'file': (BytesIO(png.getvalue()), 'brokerage.png'),
+            }, follow_redirects=True)
+            assert 'Brokerage logo updated.' in response.get_data(as_text=True)
+            logo = client.get('/api/agent/v1/me', headers=member).json['org']['logo_url']
+            assert logo in response.get_data(as_text=True)
+            assert f"/org/{seed['org_a']}/" in logo
+            stored = next(tmp_path.rglob('*.png'))
+            with Image.open(stored) as image:
+                assert image.size == (1024, 341)
+                assert image.getpixel((0, 0))[-1] == 0
+                assert 'Description' not in image.info
+            member_dashboard = agent_a_client.get('/dashboard').get_data(as_text=True)
+            assert member_dashboard.count(f'class="crm-workspace-brand__logo" src="{logo}"') == 2
+            assert '/org/settings#brokerage-logo' not in member_dashboard
+            assert logo not in owner_b_client.get('/dashboard').get_data(as_text=True)
+            assert logo not in client.get('/login').get_data(as_text=True)
+            assert logo not in owner_b_client.get('/org/settings').get_data(as_text=True)
+            assert client.get('/api/agent/v1/me', headers=other).json['org']['logo_url'] == other_logo
+
+            assert admin_a_client.post('/org/settings/logo', data={'action': 'remove'}).status_code == 400
+            invalid = client.post(path, headers=admin, data={'file': (BytesIO(b'unreadable'), 'logo.png')})
+            assert invalid.status_code == 400
+            assert client.get('/api/agent/v1/me', headers=member).json['org']['logo_url'] == logo
+
+            saved = client.post(path, headers=admin, data={'file': (BytesIO(png.getvalue()), 'new.png')})
+            assert saved.status_code == 200
+            replaced = saved.json['logo_url']
+            assert replaced != logo and replaced in admin_a_client.get('/org/settings').get_data(as_text=True)
+            # Saving general settings from an earlier page must preserve the newer logo.
+            owner_a_client.post('/org/settings/update', data={'name': 'Test Realty A'})
+            assert client.get('/api/agent/v1/me', headers=member).json['org']['logo_url'] == replaced
+            assert client.delete(path, headers=admin).json == {'logo_url': None}
+            assert client.get('/api/agent/v1/me', headers=member).json['org']['logo_url'] is None
+        finally:
+            with app.app_context():
+                db.session.get(Organization, seed['org_a']).logo_url = admin_session['org']['logo_url']
                 db.session.commit()
 
 

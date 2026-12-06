@@ -28,6 +28,9 @@ def home(app,seed,monkeypatch):
         for org_id in (seed['org_a'],seed['org_b']):
             org=db.session.get(Organization,org_id);original_flags[org_id]=org.feature_flags
             org.feature_flags={**(org.feature_flags or {}),'TRANSACTIONS':True}
+        organization = db.session.get(Organization, seed['org_a'])
+        original_slug = organization.slug
+        organization.slug = 'origen-realty'
         kind=TransactionType.query.filter_by(organization_id=seed['org_a'],name='seller').first()
         tx=Transaction(organization_id=seed['org_a'],created_by_id=seed['owner_a'],transaction_type_id=kind.id,street_address='123 Synthetic Home Facts Lane')
         db.session.add(tx);db.session.flush()
@@ -44,6 +47,7 @@ def home(app,seed,monkeypatch):
             'foreign_headers':{'Authorization':'Bearer '+issue_agent_jwt(db.session.get(User,seed['owner_b']))}}
     yield case
     with app.app_context():
+        db.session.get(Organization, seed['org_a']).slug = original_slug
         for org_id,flags in original_flags.items():db.session.get(Organization,org_id).feature_flags=flags
         from models import TransactionRequirement, TransactionRequirementEvent
         requirements=TransactionRequirement.query.filter_by(transaction_id=case['tx']).all()
@@ -358,3 +362,32 @@ def test_pdf_attachment_retry_preserves_one_sanitized_file(app,home,monkeypatch)
         assert next(stored[0].widgets()).field_value=='Keep this completed answer'
     changed={**payload,'filename':'Another record.pdf'}
     assert client.post(url,headers=home['client_headers'],json=changed).status_code==409
+
+
+def test_home_facts_eligibility_preserves_existing_responses(app, seed, home, owner_a_client):
+    client = app.test_client()
+    with app.app_context():
+        organization = db.session.get(Organization, home['org'])
+        organization.slug = 'other-brokerage'
+        original = db.session.get(Transaction, home['tx'])
+        fresh = Transaction(organization_id=original.organization_id, created_by_id=seed['owner_a'],
+                            transaction_type_id=original.transaction_type_id, street_address='New test listing')
+        db.session.add(fresh)
+        db.session.commit()
+        fresh_id = fresh.id
+    try:
+        api = f'/api/agent/v1/transactions/{fresh_id}'
+        assert not client.get(api, headers=home['agent_headers']).json['transaction']['home_facts_available']
+        assert client.post(f'{api}/home-facts', headers=home['agent_headers']).status_code == 404
+        assert owner_a_client.get(f'/transactions/{fresh_id}/home-facts').status_code == 404
+        assert f'/transactions/{fresh_id}/home-facts' not in owner_a_client.get(f'/transactions/{fresh_id}').get_data(as_text=True)
+        requirements = client.get(f'{api}/requirements', headers=home['agent_headers']).json['requirements']
+        assert all(item['requirement_key'] != 'seller_home_facts' for item in requirements)
+        existing = f'/api/agent/v1/transactions/{home["tx"]}'
+        assert client.get(existing, headers=home['agent_headers']).json['transaction']['home_facts_available']
+        assert client.get(f'{existing}/home-facts', headers=home['agent_headers']).json['id'] == home['id']
+        assert client.get(f'/api/client/v1/home-facts/{home["id"]}', headers=home['client_headers']).status_code == 200
+    finally:
+        with app.app_context():
+            db.session.delete(db.session.get(Transaction, fresh_id))
+            db.session.commit()

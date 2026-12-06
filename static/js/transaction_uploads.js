@@ -151,7 +151,7 @@ function renderListingInfo(info) {
     const commissionRows = info.commission_type === '5b'
         ? `
             <div class="info-row">
-                <span class="info-label">Broker's Fee (Origen Realty)</span>
+                <span class="info-label">Broker's Fee</span>
                 <span class="info-value">${listingInfoValue(info.broker_fee)}</span>
             </div>
             <div class="info-row">
@@ -1468,7 +1468,7 @@ if (addPlaceholderForm) {
         wrapper.appendChild(makeRow('Listing Expiration Date', info.listing_end_date));
 
         if (info.commission_type === '5b') {
-            wrapper.appendChild(makeRow("Broker's Fee (Origen Realty)", info.broker_fee));
+            wrapper.appendChild(makeRow("Broker's Fee", info.broker_fee));
             wrapper.appendChild(makeRow('Buyer Side Commission', 'N/A \u2014 Listing Broker Only (Section 5B)', 'italic text-[color:var(--ink-4)]'));
         } else {
             wrapper.appendChild(makeRow('Total Commission', info.total_commission));

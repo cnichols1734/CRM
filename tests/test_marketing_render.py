@@ -358,6 +358,16 @@ class TestMergeFields:
         assert values['agent.first_name'] == 'Chris'
         assert values['org.name'] == 'Origen'
 
+    def test_brokerage_preview_uses_its_own_name_without_a_license(self):
+        from types import SimpleNamespace
+        org = SimpleNamespace(name='Cedar Realty', broker_name=None, broker_license_number=None)
+        values = mf.studio_sample_values(organization=org)
+        assert values['agent.brokerage'] == values['org.name'] == 'Cedar Realty'
+        assert values['agent.license'] == ''
+        chips = mf.wrap_tokens_for_preview('{{agent.brokerage}} {{agent.license}}')
+        preview = mf.fill_preview_chips(chips, values)
+        assert 'Cedar Realty' in preview and 'Example license' not in preview
+
     def test_coerce_sample_values_keeps_known_keys(self):
         values = mf.coerce_sample_values({'contact.first_name': 'Chris', 'nope': 'x'})
         assert values['contact.first_name'] == 'Chris'

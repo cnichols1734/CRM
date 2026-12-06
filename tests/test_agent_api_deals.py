@@ -397,7 +397,9 @@ def test_requirements_follow_listing_prep_order(app, seed, client):
     assert listed.status_code == 200, listed.get_json()
     rows = listed.get_json()['requirements']
     keys = [row['requirement_key'] for row in rows]
-    assert keys[:len(VISIBLE_KEYS)] == list(VISIBLE_KEYS)
+    expected = [key for key in VISIBLE_KEYS if key != 'seller_home_facts']
+    assert keys[:len(expected)] == expected
+    assert 'seller_home_facts' not in keys
     labels = [row['group_label'] for row in rows]
     assert labels[0] == LISTING_PREP_PHASES[0][1]
     assert 'Listing Documents' in labels
