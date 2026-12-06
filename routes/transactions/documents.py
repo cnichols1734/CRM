@@ -12,7 +12,7 @@ from services.transaction_auth import CAP_EDIT, CAP_VIEW, can_edit_transaction, 
 from services.documents.source_policy import (
     UPLOAD_GUIDANCE, needs_brokerage_pdf, requires_brokerage_pdf, unsigned_template_filter, uses_template_source,
 )
-from services.documents.field_resolver import brokerage_defaults
+from services.documents.field_resolver import listing_form_values
 from . import transactions_bp
 from .decorators import transactions_required, document_generation_required
 from .helpers import build_prefill_data, initialize_template_draft
@@ -52,7 +52,7 @@ def _updated_draft_fields(doc, submitted):
         if 'broker_license_number' in existing and 'broker_license' in changes:
             changes.setdefault('broker_license_number', changes['broker_license'])
         if ('broker_printed_name' in existing and 'broker_name' in changes
-                and existing['broker_printed_name'] == existing.get('broker_name')):
+                and ('broker_name' not in existing or existing['broker_name'] == existing['broker_printed_name'])):
             changes.setdefault('broker_printed_name', changes['broker_name'])
     return {**existing, **changes}
 
@@ -374,7 +374,8 @@ def document_form(id, doc_id):
     
     # Merge with any existing field data
     if doc.field_data:
-        prefill_data.update(doc.field_data)
+        fields = listing_form_values(doc.field_data) if doc.template_slug == 'listing-agreement' else doc.field_data
+        prefill_data.update(fields)
     
     # Use form template from definition if available
     if definition and definition.is_form_driven and definition.form:
@@ -384,7 +385,6 @@ def document_form(id, doc_id):
             transaction=transaction,
             document=doc,
             participants=participants,
-            brokerage_defaults=brokerage_defaults(current_user.organization),
             prefill_data=prefill_data
         )
     
@@ -395,7 +395,6 @@ def document_form(id, doc_id):
             transaction=transaction,
             document=doc,
             participants=participants,
-            brokerage_defaults=brokerage_defaults(current_user.organization),
             prefill_data=prefill_data
         )
     
@@ -568,7 +567,7 @@ def fill_all_documents(id):
     
     # Keep each listing draft's saved terms local to its own form.
     listing_prefills = {
-        doc.id: {**prefill_data, **visible_field_data(doc.field_data)}
+        doc.id: {**prefill_data, **listing_form_values(visible_field_data(doc.field_data))}
         for doc in documents if doc.template_slug == 'listing-agreement'
     }
 
@@ -662,7 +661,6 @@ def fill_all_documents(id):
         documents=documents,
         participants=participants,
         prefill_data=prefill_data,
-        brokerage_defaults=brokerage_defaults(current_user.organization),
         listing_prefills=listing_prefills,
         doc_configs=doc_configs,  # Pass configs for dynamic template rendering
         preview_data=preview_data,  # Preview-only documents with embed URLs

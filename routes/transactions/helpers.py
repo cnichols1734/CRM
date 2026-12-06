@@ -7,7 +7,7 @@ import logging
 import requests
 from datetime import datetime
 from models import Organization, TransactionDocument, db
-from services.documents.field_resolver import brokerage_defaults
+from services.documents.field_resolver import brokerage_defaults, listing_form_values
 from services.supabase_storage import (
     upload_transaction_document,
     generate_transaction_storage_path
@@ -24,6 +24,8 @@ def initialize_template_draft(doc, transaction, agent):
     if not definition:
         return
     existing = doc.field_data or {}
+    if doc.template_slug == 'listing-agreement':
+        existing = listing_form_values(existing)
     organization = agent.organization if agent.organization.id == transaction.organization_id else None
     context = {'transaction': transaction, 'user': agent, 'organization': organization, 'form': existing}
     if definition.is_pdf_preview:

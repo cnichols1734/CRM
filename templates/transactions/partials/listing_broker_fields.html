@@ -10,7 +10,7 @@
         <label>
             <span class="form-label">{{ label }}</span>
             <input type="text" name="{{ broker_prefix }}{{ key }}" class="premium-input"
-                   value="{{ broker_values.get(key, broker_values.get('broker_license_number') if key == 'broker_license' and 'broker_license_number' in broker_values else brokerage_defaults.get(key, '')) or '' }}">
+                   value="{{ prefill_data.get(key, '') or '' }}">
         </label>
         {% endfor %}
     </div>

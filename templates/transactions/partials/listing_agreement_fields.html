@@ -19,7 +19,7 @@ Variables expected: prefill_data (dict), doc (optional - for field prefixing in 
     </div>
     
     <div class="space-y-6">
-        {% with broker_prefix = field_prefix, broker_values = (doc.field_data or {}) %}
+        {% with broker_prefix = field_prefix %}
         {% include 'transactions/partials/listing_broker_fields.html' %}
         {% endwith %}
         <!-- Seller Information -->

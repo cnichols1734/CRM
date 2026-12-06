@@ -33,6 +33,15 @@ def brokerage_defaults(organization):
     }
 
 
+def listing_form_values(stored):
+    """Read older listing drafts that saved only the printed PDF field names."""
+    values = dict(stored or {})
+    for field, legacy in [('broker_name', 'broker_printed_name'), ('broker_license', 'broker_license_number')]:
+        if legacy in values:
+            values.setdefault(field, values[legacy])
+    return values
+
+
 class FieldResolver:
     """
     Resolves field definitions to actual values using a data context.
@@ -67,7 +76,8 @@ class FieldResolver:
         tx_org_id = getattr(context.get('transaction'), 'organization_id', None)
         if tx_org_id is not None and getattr(org, 'id', None) != tx_org_id:
             org = None
-        context = {**context, 'brokerage': {**brokerage_defaults(org), **form}}
+        brokerage_fields = listing_form_values(form) if definition.slug == 'listing-agreement' else form
+        context = {**context, 'brokerage': {**brokerage_defaults(org), **brokerage_fields}}
         resolved = []
         
         for field_def in definition.fields:

@@ -134,6 +134,30 @@ def test_listing_name_in_both_forms_and_saved_overrides(app, seed, owner_a_clien
             'broker_name': 'Entered Legal Name LLC', 'list_price': '475000', '_meta': {'source': 'uploaded'}}
 
 
+@pytest.mark.parametrize('bulk,corrected_name', [(False, 'Corrected Office LLC'), (True, '')])
+def test_legacy_printed_name_is_read_and_corrected_on_both_pages(app, seed, owner_a_client, draft,
+                                                                bulk, corrected_name):
+    with app.app_context():
+        doc = db.session.get(TransactionDocument, draft)
+        doc.field_data = {'broker_printed_name': 'Legacy Office', 'list_price': '475000'}
+        db.session.commit()
+    tx = f'/transactions/{seed["tx_a"]}/documents'
+    path = f'{tx}/fill-all' if bulk else f'{tx}/{draft}/form'
+    prefix = f'doc_{draft}_field_' if bulk else 'field_'
+    html = owner_a_client.get(path).get_data(as_text=True)
+    assert FormInputs(html).inputs[prefix + 'broker_name'] == 'Legacy Office'
+
+    for brokerage_name in ('Legacy Office', corrected_name):
+        if brokerage_name == corrected_name:
+            assert owner_a_client.post(path, data={prefix + 'broker_name': corrected_name}).status_code == 302
+        with app.app_context():
+            doc = db.session.get(TransactionDocument, draft)
+            org = db.session.get(Organization, seed['org_a'])
+            fields, _, _ = values('listing-agreement', org, saved=doc.field_data)
+            assert fields['broker_name'].value == fields['broker_printed_name'].value == brokerage_name
+            assert doc.field_data['list_price'] == '475000'
+
+
 def test_disclosure_draft_fields_can_be_corrected_without_changing_saved_agent(app, seed, owner_a_client, draft):
     path = f'/transactions/{seed["tx_a"]}/documents/{draft}/form'
     with app.app_context():

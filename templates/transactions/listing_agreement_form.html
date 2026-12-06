@@ -602,7 +602,7 @@
                 </div>
 
                 <div class="space-y-6">
-                    {% with broker_prefix = 'field_', broker_values = (document.field_data or {}) %}
+                    {% with broker_prefix = 'field_' %}
                     {% include 'transactions/partials/listing_broker_fields.html' %}
                     {% endwith %}
                     <!-- Seller Information -->
