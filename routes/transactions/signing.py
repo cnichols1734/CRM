@@ -264,7 +264,6 @@ def send_all_for_signature(id):
     from services.documents import (
         DocumentLoader, FieldResolver, RoleBuilder, DocuSealClient
     )
-    from services.documents.types import Submitter
     from services.documents.exceptions import DocuSealAPIError
     
     transaction = Transaction.query.filter_by(id=id, organization_id=current_user.organization_id).first_or_404()
@@ -301,8 +300,6 @@ def send_all_for_signature(id):
     
     # Get key participants
     seller = next((p for p in participants if p.role == 'seller' and p.is_primary), None)
-    co_seller = next((p for p in participants if p.role == 'co_seller'), None)
-    listing_agent = next((p for p in participants if p.role == 'listing_agent'), None)
     
     if not seller or not seller.display_email:
         flash('No seller with email found. Please add seller contact information.', 'error')
@@ -314,8 +311,7 @@ def send_all_for_signature(id):
         
         # Step 1: Collect all template IDs, unique roles, and resolve fields for each document
         template_ids = []
-        unique_docuseal_roles = set()
-        auto_complete_roles = set()  # Roles that should be auto-completed (Agent, Broker)
+        role_completion = {}
         created_template_ids = []  # Track templates we create for cleanup
         
         # Fields grouped by docuseal_role (not role_key)
@@ -331,9 +327,8 @@ def send_all_for_signature(id):
             
             # Collect unique roles from this document
             for role_def in definition.roles:
-                unique_docuseal_roles.add(role_def.docuseal_role)
-                if role_def.auto_complete:
-                    auto_complete_roles.add(role_def.docuseal_role)
+                role = role_def.docuseal_role
+                role_completion[role] = role_completion.get(role, True) and role_def.auto_complete
             
             # Build context for field resolution
             context = {
@@ -434,7 +429,7 @@ def send_all_for_signature(id):
                 
                 # Add role to unique roles
                 role_name = placement.get('role', 'Seller').replace('_', ' ').title()
-                unique_docuseal_roles.add(role_name)
+                role_completion[role_name] = False
             
             # Create a DocuSeal template from this external PDF
             external_id = f"tx-{transaction.id}-ext-{doc.id}"
@@ -491,104 +486,10 @@ def send_all_for_signature(id):
         
         merged_template_id = merged_template.get('id')
         
-        # Get valid roles and fields from merged template
-        merged_submitters = merged_template.get('submitters', [])
-        merged_fields = merged_template.get('fields', [])
-        
-        # Build set of valid role names from merged template
-        valid_roles = {s.get('name') for s in merged_submitters}
-        
-        # Build mapping: submitter_uuid -> role name
-        submitter_uuid_to_role = {s.get('uuid'): s.get('name') for s in merged_submitters}
-        
-        # Build set of valid field names per role from merged template
-        valid_fields_by_role = {}
-        for field in merged_fields:
-            field_name = field.get('name')
-            submitter_uuid = field.get('submitter_uuid')
-            role_name = submitter_uuid_to_role.get(submitter_uuid)
-            if role_name and field_name:
-                if role_name not in valid_fields_by_role:
-                    valid_fields_by_role[role_name] = set()
-                valid_fields_by_role[role_name].add(field_name)
-        
-        # Step 3: Build submitters for each unique role
-        agent_email = listing_agent.display_email if listing_agent else current_user.email
-        agent_name = listing_agent.display_name if listing_agent else f"{current_user.first_name} {current_user.last_name}"
-        
-        # Normalize Agent/Broker - merged templates may consolidate roles
-        # Check what roles actually exist in the merged template
-        has_agent = 'Agent' in valid_roles
-        has_broker = 'Broker' in valid_roles
-        
-        # Merge Broker fields into Agent if only Agent exists in merged template
-        if 'Broker' in unique_docuseal_roles and has_agent and not has_broker:
-            broker_fields = fields_by_docuseal_role.get('Broker', [])
-            agent_fields = fields_by_docuseal_role.get('Agent', [])
-            fields_by_docuseal_role['Agent'] = agent_fields + broker_fields
-            unique_docuseal_roles.discard('Broker')
-            # Also merge auto_complete status
-            if 'Broker' in auto_complete_roles:
-                auto_complete_roles.add('Agent')
-                auto_complete_roles.discard('Broker')
-        elif 'Broker' in unique_docuseal_roles and not has_broker:
-            # Broker doesn't exist in merged template, try Agent
-            if has_agent:
-                fields_by_docuseal_role['Agent'] = fields_by_docuseal_role.get('Broker', [])
-                unique_docuseal_roles.add('Agent')
-            unique_docuseal_roles.discard('Broker')
-            if 'Broker' in auto_complete_roles:
-                auto_complete_roles.add('Agent')
-                auto_complete_roles.discard('Broker')
-        
-        # Filter fields to only those that exist in the merged template
-        for role_name in list(fields_by_docuseal_role.keys()):
-            valid_field_names = valid_fields_by_role.get(role_name, set())
-            if valid_field_names:
-                fields_by_docuseal_role[role_name] = [
-                    f for f in fields_by_docuseal_role[role_name]
-                    if f.get('name') in valid_field_names
-                ]
-        
-        # Only use roles that exist in the merged template
-        unique_docuseal_roles = unique_docuseal_roles & valid_roles
-        
-        submitters = []
-        participant_by_role = {}  # Track participant for each role for signature records
-        
-        for docuseal_role in unique_docuseal_roles:
-            # Determine email/name based on role
-            if docuseal_role == 'Seller':
-                email = seller.display_email
-                name = seller.display_name
-                participant_by_role['Seller'] = seller
-            elif docuseal_role == 'Seller 2':
-                # Skip Seller 2 if no co-seller
-                if not co_seller or not co_seller.display_email:
-                    continue
-                email = co_seller.display_email
-                name = co_seller.display_name
-                participant_by_role['Seller 2'] = co_seller
-            elif docuseal_role == 'Agent':
-                # Agent (and normalized Broker) uses the listing agent/current user
-                email = agent_email
-                name = agent_name
-                participant_by_role['Agent'] = listing_agent
-            else:
-                # Unknown role - skip
-                continue
-            
-            # Check if this role should be auto-completed
-            is_auto_complete = docuseal_role in auto_complete_roles
-            
-            submitters.append(Submitter(
-                role=docuseal_role,
-                email=email,
-                name=name,
-                fields=fields_by_docuseal_role.get(docuseal_role, []),
-                completed=is_auto_complete
-            ))
-        
+        submitters, participant_by_role = RoleBuilder.build_for_packet(
+            merged_template, fields_by_docuseal_role, role_completion, participants, current_user, for_send=True,
+        )
+
         if not submitters:
             flash('No valid submitters could be created. Please check participant information.', 'error')
             return redirect(url_for('transactions.preview_all_documents', id=id))

@@ -521,3 +521,70 @@ def test_changed_provider_source_requires_fresh_ownership_review(monkeypatch):
     monkeypatch.setitem(TEMPLATE_SOURCE_OWNERS, definition.docuseal_template_id, office.slug)
     assert not requires_brokerage_pdf(definition, office)
     assert requires_brokerage_pdf(definition, other)
+
+
+@pytest.mark.parametrize('broker_role', ['Broker', 'Agent'])
+def test_merged_packet_keeps_saved_brokerage_fields_and_manual_signatures(
+        app, seed, owner_a_client, transaction_record, monkeypatch, broker_role):
+    from feature_flags import GLOBAL_FEATURE_OVERRIDES
+    from models import Organization
+    from services.documents import DocuSealClient
+    from services.documents.source_policy import TEMPLATE_SOURCE_OWNERS
+
+    monkeypatch.setitem(GLOBAL_FEATURE_OVERRIDES, 'DOCUMENT_GENERATION', True)
+    with app.app_context():
+        org = db.session.get(Organization, seed['org_a'])
+        for source_id in (2468023, 2508644, 2661511):
+            monkeypatch.setitem(TEMPLATE_SOURCE_OWNERS, source_id, org.slug)
+        for slug, data in [('listing-agreement', {'broker_name':'Signed Office LLC', 'broker_license':''}),
+                           ('iabs', {'broker_name':'', 'broker_license':'OFFICE100'}),
+                           ('wire-fraud-warning', {'broker_name':'Broker at Preparation'})]:
+            db.session.add(TransactionDocument(organization_id=org.id, transaction_id=transaction_record,
+                           template_slug=slug, template_name=slug, status='filled', field_data=data))
+        for role in ('seller', 'co_seller', 'listing_agent'):
+            db.session.add(TransactionParticipant(organization_id=org.id, transaction_id=transaction_record,
+                           role=role, name='Assigned '+role, email=role+'@example.test'))
+        db.session.commit()
+
+    # DocuSeal identifies the field owner by its merged submitter UUID.
+    fields = [
+        ('System', 'Broker name'), ('System', 'Broker license number'),
+        (broker_role, 'Broker Name'), (broker_role, 'Broker License Number'),
+        ("Broker's Agent", "Broker's Printed Name"),
+    ]
+    provider_roles = list(dict.fromkeys(['Seller', 'Seller 2', 'System', 'Agent', broker_role, "Broker's Agent"]))
+    merged = {'id': 457, 'submitters': [{'name': role, 'uuid': 'uuid-'+role} for role in provider_roles],
+              'fields': [{'name': name, 'submitter_uuid': 'uuid-'+role} for role, name in fields]}
+    captures = {}
+    def submit(template_id, submitters, send_email, **kwargs):
+        assert template_id == merged['id']
+        captures[send_email] = {sub.role: sub.to_dict() for sub in submitters}
+        return {'id': 458, 'submitters': []}
+
+    monkeypatch.setattr(DocuSealClient, 'is_mock_mode', lambda: False)
+    monkeypatch.setattr(DocuSealClient, 'merge_templates', lambda **kwargs: merged)
+    monkeypatch.setattr(DocuSealClient, 'create_submission', submit)
+    monkeypatch.setattr(DocuSealClient, 'get_submission_documents',
+                        lambda submission_id, merge: [{'url': 'https://example.test/packet.pdf'}])
+
+    path = f'/transactions/{transaction_record}/documents'
+    assert owner_a_client.get(path+'/print-all-pdf').get_json()['url'] == 'https://example.test/packet.pdf'
+    sent = owner_a_client.post(path+'/send-all')
+    assert sent.status_code == 302 and sent.location.endswith(f'/transactions/{transaction_record}')
+    assert set(captures) == {False, True}
+    for sending, by_role in captures.items():
+        assert set(by_role) == set(provider_roles)
+        for role, expected in [('System', {'Broker name':'Signed Office LLC', 'Broker license number':''}),
+                               (broker_role, {'Broker Name':'', 'Broker License Number':'OFFICE100'}),
+                               ("Broker's Agent", {"Broker's Printed Name":'Broker at Preparation'})]:
+            payload = {field['name']: field['default_value'] for field in by_role[role]['fields']}
+            assert payload == expected
+        assert by_role['Seller']['email'] == 'seller@example.test'
+        assert by_role['Seller 2']['email'] == 'co_seller@example.test'
+        assert by_role[broker_role]['email'] == 'listing_agent@example.test'
+        assert by_role['System']['email'] == 'owner_a@test.com'
+        # The listing agreement requires an actual Broker signature, even when the disclosure
+        # allows its Broker role to complete automatically, or the provider merges it into Agent.
+        auto_completed = {role for role, data in by_role.items() if data.get('completed')}
+        expected_auto = {'System', 'Agent'} if broker_role == 'Broker' else {'System'}
+        assert auto_completed == (expected_auto if sending else set())
