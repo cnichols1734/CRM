@@ -23,6 +23,7 @@ from sqlalchemy import or_, text
 from sqlalchemy.orm import joinedload, selectinload
 
 from feature_flags import get_org_features, org_has_feature
+from services.documents.source_policy import is_delivered_document, issued_pdf_url, stored_document_pdf_path
 from models import (
     Contact,
     ContactGroup,
@@ -380,7 +381,7 @@ def _serialize_document(doc):
         'status': doc.status,
         'source': doc.document_source,
         'original_filename': getattr(doc, 'signed_original_filename', None),
-        'has_file': bool(doc.signed_file_path or doc.source_file_path),
+        'has_file': bool(stored_document_pdf_path(doc) or (is_delivered_document(doc) and doc.docuseal_submission_id)),
         'created_at': doc.created_at.isoformat() if doc.created_at else None,
     }
 
@@ -1198,18 +1199,31 @@ def get_document_file(user, transaction_id, doc_id):
     ).first()
     if not doc:
         return _json_error('Document not found.', 404)
-    path = doc.signed_file_path or doc.source_file_path
-    if not path:
+    path = stored_document_pdf_path(doc)
+    delivered = is_delivered_document(doc)
+    if path:
+        from services.supabase_storage import get_transaction_document_url
+        try:
+            url = get_transaction_document_url(path, expires_in=3600)
+            if isinstance(url, str) and url.strip():
+                return jsonify({'url': url})
+        except Exception:
+            logger.exception('Agent API signed URL failed')
+        if not delivered:
+            return _json_error('Could not create a file link.', 502)
+
+    if not delivered:
         return _json_error('That document has no file yet.', 404)
-    from services.supabase_storage import get_transaction_document_url
     try:
-        url = get_transaction_document_url(path, expires_in=3600)
+        url = issued_pdf_url(doc)
     except Exception:
-        logger.exception('Agent API signed URL failed')
-        return _json_error('Could not create a file link.', 502)
-    if not isinstance(url, str) or not url.strip():
-        return _json_error('Could not create a file link.', 502)
-    return jsonify({'url': url})
+        logger.exception('Could not retrieve the issued document')
+        return _json_error('The issued PDF is temporarily unavailable.', 502)
+    if url:
+        return jsonify({'url': url})
+    if path:
+        return _json_error('The issued PDF is temporarily unavailable.', 502)
+    return _json_error('The issued PDF is not available for this document.', 404)
 
 
 @agent_api_bp.route('/conversations', methods=['GET'])

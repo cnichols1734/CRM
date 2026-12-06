@@ -1,5 +1,8 @@
 """Access to the source PDFs used to generate new signing documents."""
 
+from pathlib import PurePath
+from urllib.parse import urlsplit
+
 from sqlalchemy import and_, or_
 
 from models import TransactionDocument
@@ -19,6 +22,69 @@ UPLOAD_GUIDANCE = (
     "Upload your brokerage’s licensed PDF in the transaction’s Documents section "
     "to preview, print, or send this form."
 )
+
+
+def is_delivered_document(doc):
+    return bool(doc.sent_at or doc.signed_at or doc.status in ('sent', 'partially_signed', 'signed'))
+
+
+def stored_document_pdf_path(doc):
+    # Hybrid signing begins with the earlier wet-signed scan in both path fields.
+    if (doc.document_source == 'hybrid' and doc.source_file_path == doc.signed_file_path
+            and (doc.sent_at or doc.status in ('sent', 'partially_signed'))):
+        return None
+    if doc.signed_file_path:
+        return doc.signed_file_path
+    return None if is_delivered_document(doc) else doc.source_file_path
+
+
+def issued_pdf_url(doc):
+    """Retrieve the existing submission's PDF without regenerating or altering it."""
+    from services.documents.docuseal_client import DocuSealClient
+    from services.documents.exceptions import DocuSealAPIError
+
+    submission_id = str(doc.docuseal_submission_id or '')
+    if not is_delivered_document(doc) or not submission_id.isdecimal() or DocuSealClient.is_mock_mode():
+        return None
+    try:
+        files = DocuSealClient.get_submission_documents(int(submission_id))
+    except DocuSealAPIError as exc:
+        if exc.status_code == 404:
+            return None
+        raise
+    if isinstance(files, dict):
+        files = [files] if 'url' in files else files.get('documents', list(files.values()))
+    if not isinstance(files, list) or not files:
+        return None
+
+    if len(files) == 1:
+        selected = files[0]
+    else:
+        # The same submission ID may back several documents in one transaction.
+        def file_key(name):
+            return PurePath(str(name or '').strip()).name.casefold().removesuffix('.pdf')
+
+        selected = None
+        for candidate in (doc.signed_original_filename, doc.template_name):
+            key = file_key(candidate)
+            if not key:
+                continue
+            matches = [entry for entry in files if isinstance(entry, dict)
+                       and key in (file_key(entry.get('name')), file_key(entry.get('filename')))]
+            if matches:
+                selected = matches[0] if len(matches) == 1 else None
+                break
+
+    url = selected.get('url') if isinstance(selected, dict) else None
+    if not isinstance(url, str):
+        return None
+    try:
+        parsed = urlsplit(url)
+        if parsed.scheme == 'https' and parsed.hostname and parsed.username is None and parsed.password is None:
+            return url
+    except ValueError:
+        pass
+    return None
 
 
 def requires_brokerage_pdf(definition, organization):
